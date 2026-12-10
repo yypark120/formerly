@@ -25,8 +25,8 @@ After you edit the profile, the rules or the PDFs, click the reload icon on the 
 
 ## Use
 
-- **On a known ATS page**, click the **Autofill** button at the bottom right, or press **⌥⇧F**.
-- **Anywhere else**, click the toolbar icon. It opens a launcher on the page that shows the detected job, the resume it picked, a **Fill this page** button and the theme switch (Auto · Light · Dark).
+- **On a job application**, click the **Autofill** button at the bottom right, or press **⌥⇧F**. The button appears by itself on the ATS hosts in the manifest (Greenhouse, Lever, Ashby, Workday, iCIMS and others) once the form has at least three fields. On other HTTPS sites it appears only when the URL or title mentions jobs, careers or applying and the form has an email field plus a resume upload or application wording. Login pages never get it. Turn off the second case with **Also on company career sites** in the launcher.
+- **Where the button doesn't appear**, click the toolbar icon. It opens a launcher on the page that shows the detected job, the resume it picked, a **Fill this page** button and the theme switch (Auto · Light · Dark).
 - **After a fill**, work through **Needs you** in the panel, run **Final check**, then submit the form yourself.
 - **To change the shortcuts**, go to `chrome://extensions/shortcuts`.
 
@@ -51,7 +51,7 @@ The bridge runs only while a Claude Code session has it loaded. To run it on its
 ```
 extension/
   manifest.json        MV3 manifest
-  stub.js              ~3 KB script on ATS hosts: on-page button, page messages, loads the engine on demand
+  stub.js              small script on ATS hosts and job-like HTTPS pages: on-page button, page messages, loads the engine on demand
   content.js           the engine: field discovery, label matching, React-safe setters, panel, launcher
   background.js        serves the profile, rules, PDFs and font to the engine; talks to the bridge
   fieldmap.json        label rules (regex → profile path) and per-ATS selectors
@@ -74,7 +74,8 @@ All text meets WCAG 2.1 AA (4.5:1) against the glass in both themes. The check a
 ## Privacy
 
 - Your profile, resumes and answer bank stay on your machine. No `web_accessible_resources` are exposed, so web pages can't read extension files.
-- The engine loads only when a fill starts. The stub on ATS pages is about 3 KB.
+- The engine loads only when a fill starts. On non-ATS pages the stub exits right away unless the URL or title looks like a job page, so most sites never see it.
+- Chrome lists the extension as able to read and change data on all HTTPS sites. That access is what lets the button appear on company career pages; uncheck **Also on company career sites** if you only want ATS hosts.
 - The bridge listens only on `127.0.0.1` and refuses requests from web-page origins.
 
 ## License

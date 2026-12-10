@@ -47,6 +47,8 @@ const why = (r) => /manual/.test(r || "") ? "you picked it" : /posting/.test(r |
   const { showPill } = await chrome.storage.local.get({ showPill: true });
   $("pill").checked = showPill;
   $("pill").onchange = () => chrome.storage.local.set({ showPill: $("pill").checked });
+  $("pillAll").checked = (await chrome.storage.local.get({ pillEverywhere: true })).pillEverywhere;
+  $("pillAll").onchange = () => chrome.storage.local.set({ pillEverywhere: $("pillAll").checked });
 
   $("go").onclick = async () => {
     $("go").disabled = true; $("go").firstChild.textContent = "Filling…";

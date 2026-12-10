@@ -1,11 +1,25 @@
-// Lightweight content script for known ATS hosts (~3 KB). It answers pings, shows the on-page
-// "Autofill" button when a form appears, and loads the full engine (content.js) only when needed.
+// Lightweight content script. On known ATS hosts it answers pings and shows the on-page "Autofill"
+// button when a form appears. On other https sites (company career pages) it stays silent unless the
+// URL or title looks like a job page and the form passes a stricter application check. The full
+// engine (content.js) loads only when needed.
 (() => {
   if (window.__jobAutofillStub) return;
+  const ATS = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|rippling\.com|myworkdayjobs\.com|myworkdaysite\.com|workday\.com|icims\.com|successfactors\.(com|eu)|taleo\.net|oraclecloud\.com|smartrecruiters\.com|jobvite\.com|workable\.com|bamboohr\.com|breezy\.hr|applytojob\.com|paylocity\.com|dayforcehcm\.com|eightfold\.ai|joinhandshake\.com)$/i;
+  const KNOWN = ATS.test(location.hostname) || location.hostname === "127.0.0.1";
+  const JOBISH = /career|job|apply|applicat|position|opening|recruit|talent|hiring|vacanc|internship/i;
+  if (!KNOWN && !JOBISH.test(location.href + " " + document.title)) return;
   window.__jobAutofillStub = true;
   const VERSION = chrome.runtime.getManifest().version;
   const isTop = window === top;
-  const hasForm = () => document.querySelectorAll("input:not([type=hidden]), select, textarea").length >= 3;
+  const fields = () => document.querySelectorAll("input:not([type=hidden]):not([type=search]):not([type=submit]):not([type=button]), select, textarea");
+  // Off-ATS pages need more than three inputs: an email field plus a resume upload or "apply / application" wording.
+  const looksLikeApplication = () => {
+    if (fields().length < 4 || !document.querySelector("input[type=email], input[name*=email i], input[id*=email i], input[autocomplete=email]")) return false;
+    const file = [...document.querySelectorAll("input[type=file]")].some((f) => /resume|cv|curriculum/i.test((f.closest("label, fieldset, div") || f).textContent + f.name + f.id + (f.getAttribute("aria-label") || "")));
+    const words = /submit (your |my )?application|apply (now|for this)|application form|resume|curriculum vitae/i.test((document.querySelector("form") || document.body || {}).innerText || "");
+    return file || words;
+  };
+  const hasForm = () => KNOWN ? fields().length >= 3 : looksLikeApplication();
   const isLogin = () => [...document.querySelectorAll("input[type=password]")].some((e) => e.offsetParent);
 
   async function engine() {
@@ -93,9 +107,9 @@
     document.documentElement.appendChild(pill);
     loadFont();
   }
-  chrome.storage.local.get({ showPill: true, theme: "auto" }).then(({ showPill: on, theme }) => {
+  chrome.storage.local.get({ showPill: true, pillEverywhere: true, theme: "auto" }).then(({ showPill: on, pillEverywhere, theme }) => {
     THEME = theme;
-    if (!on) return;
+    if (!on || (!KNOWN && !pillEverywhere)) return;
     showPill();
     if (shown) return;
     // Single-page apps (Workday, Ashby) render the form late: watch for it, throttled, for up to 60 s.

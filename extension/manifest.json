@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Job Autofill (local)",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Fills standing answers and attaches the right resume variant on ATS application forms. Local only; never submits.",
   "permissions": [
     "activeTab",
@@ -31,6 +31,7 @@
     "*://*.dayforcehcm.com/*",
     "*://*.eightfold.ai/*",
     "*://*.joinhandshake.com/*",
+    "https://*/*",
     "http://127.0.0.1/*"
   ],
   "background": {
@@ -45,6 +46,7 @@
         "*://*.rippling.com/*",
         "*://*.myworkdayjobs.com/*",
         "*://*.myworkdaysite.com/*",
+        "*://*.workday.com/*",
         "*://*.icims.com/*",
         "*://*.successfactors.com/*",
         "*://*.successfactors.eu/*",
@@ -52,12 +54,53 @@
         "*://*.oraclecloud.com/*",
         "*://*.smartrecruiters.com/*",
         "*://*.jobvite.com/*",
-        "*://*.workable.com/*"
+        "*://*.workable.com/*",
+        "*://*.bamboohr.com/*",
+        "*://*.breezy.hr/*",
+        "*://*.applytojob.com/*",
+        "*://*.paylocity.com/*",
+        "*://*.dayforcehcm.com/*",
+        "*://*.eightfold.ai/*",
+        "*://*.joinhandshake.com/*"
       ],
       "js": [
         "stub.js"
       ],
       "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*/*"
+      ],
+      "exclude_matches": [
+        "*://*.greenhouse.io/*",
+        "*://*.lever.co/*",
+        "*://*.ashbyhq.com/*",
+        "*://*.rippling.com/*",
+        "*://*.myworkdayjobs.com/*",
+        "*://*.myworkdaysite.com/*",
+        "*://*.workday.com/*",
+        "*://*.icims.com/*",
+        "*://*.successfactors.com/*",
+        "*://*.successfactors.eu/*",
+        "*://*.taleo.net/*",
+        "*://*.oraclecloud.com/*",
+        "*://*.smartrecruiters.com/*",
+        "*://*.jobvite.com/*",
+        "*://*.workable.com/*",
+        "*://*.bamboohr.com/*",
+        "*://*.breezy.hr/*",
+        "*://*.applytojob.com/*",
+        "*://*.paylocity.com/*",
+        "*://*.dayforcehcm.com/*",
+        "*://*.eightfold.ai/*",
+        "*://*.joinhandshake.com/*"
+      ],
+      "js": [
+        "stub.js"
+      ],
+      "all_frames": false,
       "run_at": "document_idle"
     }
   ],

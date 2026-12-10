@@ -936,7 +936,7 @@
     else { try { det = await chrome.runtime.sendMessage({ type: "launcher-detect" }); } catch (e) {} if (det && det.error) det = null; }
     const why = (r) => /manual/.test(r || "") ? "you" : /posting/.test(r || "") ? "the posting's wording" : /title/.test(r || "") ? "the job title" : "default";
     const atsName = (a) => a === "generic" ? "Form" : a[0].toUpperCase() + a.slice(1);
-    const { showPill } = await chrome.storage.local.get({ showPill: true }).catch(() => ({ showPill: true }));
+    const { showPill, pillEverywhere } = await chrome.storage.local.get({ showPill: true, pillEverywhere: true }).catch(() => ({ showPill: true, pillEverywhere: true }));
     let prog = "";
     if (PANEL) {
       const r = PANEL.report, left = r.unfilled.filter((u) => !isFilled(u)), total = r.filled.length + r.unfilled.length, done = total - left.length;
@@ -953,6 +953,7 @@
         <button class="go"><span>${PANEL ? "Fill again" : "Fill this page"}</span><kbd>⌥⇧F</kbd></button>
         ${prog}
         <label class="sw"><input type="checkbox" class="pill-t"${showPill ? " checked" : ""}> Show the Autofill button on job forms</label>
+        <label class="sw"><input type="checkbox" class="pill-e"${pillEverywhere ? " checked" : ""}> Also on company career sites</label>
         <div class="lf"><kbd>⌥⇧F</kbd> fill · <kbd>⌥⇧N</kbd> next field · never submits</div>
       </div></div></div>`;
     const $ = (q) => sh.querySelector(q);
@@ -960,6 +961,7 @@
     sh.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => { THEME = b.dataset.t; try { chrome.storage.local.set({ theme: THEME }); } catch (e) {} applyTheme(); }));
     $(".x").onclick = closeLauncher;
     $(".pill-t").onchange = (e) => { try { chrome.storage.local.set({ showPill: e.target.checked }); } catch (er) {} };
+    $(".pill-e").onchange = (e) => { try { chrome.storage.local.set({ pillEverywhere: e.target.checked }); } catch (er) {} };
     $(".pv").onclick = () => { const v = $(".v").value === "auto" ? (det && det.variant) || profile.resume.default : $(".v").value; chrome.runtime.sendMessage({ type: "open-resume", variant: v }).catch(() => {}); };
     $(".go").onclick = async () => {
       const go = $(".go"); go.disabled = true; go.firstChild.textContent = "Filling…";
