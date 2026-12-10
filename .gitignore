@@ -1,0 +1,16 @@
+# Personal data: never commit
+extension/profile.json
+extension/resumes/
+ANSWER_BANK.md
+bridge/queue.json
+bridge/queue.json.tmp
+sync_resumes.sh
+SKILL_CHANGE_PROPOSAL*.md
+NOTES.local.md
+
+# Generated (embeds the profile)
+test/harness.js
+
+# Backups and OS files
+*.bak*
+.DS_Store

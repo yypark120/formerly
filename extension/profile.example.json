@@ -1,0 +1,353 @@
+{
+  "_note": "Example profile. Copy to profile.json (git-ignored) and replace every value with your own. Each answer's 'choices' lists the option texts to accept on forms, best first.",
+  "identity": {
+    "first_name": "Alex",
+    "middle_name": "",
+    "last_name": "Example",
+    "preferred_name": "Alex",
+    "full_name": "Alex Example",
+    "legal_name": "Alex Example",
+    "email": "alex@example.com",
+    "phone": "(555) 010-0000",
+    "phone_digits": "5550100000",
+    "phone_country": [
+      "United States +1",
+      "United States (+1)",
+      "United States",
+      "US +1",
+      "+1"
+    ],
+    "phone_type": [
+      "Mobile",
+      "Cell",
+      "Personal Mobile"
+    ],
+    "linkedin": "https://www.linkedin.com/in/example",
+    "github": "https://github.com/example"
+  },
+  "address": {
+    "line1": "123 Example Street",
+    "city": "Springfield",
+    "state": [
+      "Illinois",
+      "IL"
+    ],
+    "state_abbr": "IL",
+    "zip": "62701",
+    "country": [
+      "United States",
+      "United States of America",
+      "USA",
+      "US"
+    ],
+    "county": "Sangamon"
+  },
+  "location": {
+    "text": "Springfield, IL",
+    "search": "Springfield",
+    "choices": [
+      "Springfield, Illinois, United States",
+      "Springfield, IL",
+      "Springfield"
+    ]
+  },
+  "education": {
+    "school": [
+      "Example University",
+      "Example Univ"
+    ],
+    "school_search": "Example University",
+    "degree": [
+      "Bachelor's Degree",
+      "Bachelor's",
+      "Bachelors",
+      "Bachelor of Science",
+      "Bachelor of Science in Information",
+      "BS",
+      "Bachelor"
+    ],
+    "discipline": [
+      "Information Science",
+      "Data Science"
+    ],
+    "major_text": "Information Science",
+    "gpa": 3.5,
+    "gpa_text": "3.5",
+    "start_month": "August",
+    "start_year": "2024",
+    "end_month": "May",
+    "end_year": "2028",
+    "grad_text": "May 2028",
+    "grad_choices": [
+      "May 2028",
+      "2028",
+      "Spring 2028"
+    ],
+    "year_in_school": [
+      "Junior",
+      "Third Year",
+      "3rd Year"
+    ]
+  },
+  "answers": {
+    "work_authorized": {
+      "text": "Yes",
+      "choices": [
+        "Yes"
+      ]
+    },
+    "sponsorship": {
+      "text": "No",
+      "choices": [
+        "No"
+      ]
+    },
+    "us_citizen": {
+      "text": "Yes",
+      "choices": [
+        "Yes",
+        "U.S. Citizen",
+        "US Citizen",
+        "Citizen"
+      ]
+    },
+    "relocate": {
+      "text": "Yes",
+      "choices": [
+        "Yes"
+      ]
+    },
+    "onsite": {
+      "text": "Yes",
+      "choices": [
+        "Yes"
+      ]
+    },
+    "prior_employment": {
+      "text": "No",
+      "choices": [
+        "No"
+      ],
+      "yes_if_company": []
+    },
+    "relatives_conflict": {
+      "text": "No",
+      "choices": [
+        "No"
+      ]
+    },
+    "outside_activities": {
+      "text": "N/A",
+      "choices": [
+        "No"
+      ]
+    },
+    "graduating_2028": {
+      "text": "Yes",
+      "choices": [
+        "Yes"
+      ]
+    },
+    "enrolled_student": {
+      "text": "Yes",
+      "choices": [
+        "Yes"
+      ]
+    },
+    "start_date": {
+      "text": "May 17, 2027",
+      "date": "2027-05-17",
+      "choices": [
+        "Summer 2027",
+        "May 2027"
+      ]
+    },
+    "internship_term": {
+      "text": "Summer 2027",
+      "choices": [
+        "Summer 2027",
+        "Summer"
+      ]
+    },
+    "heard_about": {
+      "text": "University Career Center",
+      "choices": [
+        "Campus Job Posting",
+        "University Career Center",
+        "Career Center",
+        "Handshake",
+        "University",
+        "School",
+        "College",
+        "Job Board",
+        "Online Job Board",
+        "Other"
+      ]
+    },
+    "gender": {
+      "text": "I don't wish to answer",
+      "choices": [
+        "I don't wish to answer",
+        "Decline to self-identify",
+        "Prefer not to say",
+        "I do not want to answer"
+      ]
+    },
+    "transgender": {
+      "text": "I don't wish to answer",
+      "choices": [
+        "I don't wish to answer",
+        "Decline to self-identify",
+        "Prefer not to say",
+        "I do not want to answer"
+      ]
+    },
+    "sexual_orientation": {
+      "text": "I don't wish to answer",
+      "choices": [
+        "I don't wish to answer",
+        "Decline to self-identify",
+        "Prefer not to say",
+        "I do not want to answer"
+      ]
+    },
+    "lgbtq": {
+      "text": "I don't wish to answer",
+      "choices": [
+        "I don't wish to answer",
+        "Decline to self-identify",
+        "Prefer not to say",
+        "I do not want to answer"
+      ]
+    },
+    "hispanic": {
+      "text": "I don't wish to answer",
+      "choices": [
+        "I don't wish to answer",
+        "Decline to self-identify",
+        "Prefer not to say",
+        "I do not want to answer"
+      ]
+    },
+    "race": {
+      "text": "I don't wish to answer",
+      "choices": [
+        "I don't wish to answer",
+        "Decline to self-identify",
+        "Prefer not to say",
+        "I do not want to answer"
+      ]
+    },
+    "veteran": {
+      "text": "I don't wish to answer",
+      "choices": [
+        "I don't wish to answer",
+        "Decline to self-identify",
+        "Prefer not to say",
+        "I do not want to answer"
+      ]
+    },
+    "disability": {
+      "text": "I don't wish to answer",
+      "choices": [
+        "I don't wish to answer",
+        "Decline to self-identify",
+        "Prefer not to say",
+        "I do not want to answer"
+      ]
+    },
+    "consent": {
+      "check": true,
+      "choices": [
+        "I agree",
+        "I Agree",
+        "Yes",
+        "I acknowledge",
+        "Acknowledged",
+        "I consent",
+        "I understand"
+      ]
+    },
+    "sms_consent": {
+      "check": false,
+      "choices": [
+        "No"
+      ]
+    },
+    "sanctions": {
+      "choices": [
+        "None of the above",
+        "Not applicable",
+        "N/A",
+        "No"
+      ]
+    },
+    "over_18": {
+      "enabled": true,
+      "text": "Yes",
+      "choices": [
+        "Yes"
+      ]
+    }
+  },
+  "resume": {
+    "default": "consulting_ba",
+    "attach_as": "Resume.pdf",
+    "variants": {
+      "consulting_ba": {
+        "label": "Consulting / BA / Risk",
+        "file": "resumes/Resume_consulting_ba.pdf"
+      },
+      "data_analytics": {
+        "label": "Data / Analytics",
+        "file": "resumes/Resume_data_analytics.pdf"
+      },
+      "product": {
+        "label": "Product / PM / TPM",
+        "file": "resumes/Resume_product.pdf"
+      },
+      "sourcing": {
+        "label": "Sourcing / Procurement",
+        "file": "resumes/Resume_sourcing.pdf"
+      },
+      "bizops": {
+        "label": "Strategy & Ops / BizOps",
+        "file": "resumes/Resume_bizops.pdf"
+      },
+      "fraud_ts": {
+        "label": "Fraud / Trust & Safety",
+        "file": "resumes/Resume_fraud_ts.pdf"
+      },
+      "people_analytics": {
+        "label": "People / HR Analytics",
+        "file": "resumes/Resume_people_analytics.pdf"
+      },
+      "ai": {
+        "label": "AI / Applied AI / GenAI",
+        "file": "resumes/Resume_ai.pdf"
+      }
+    },
+    "transcript": {
+      "file": "resumes/Transcript.pdf",
+      "attach_as": "Unofficial_Transcript.pdf",
+      "_note": "Optional."
+    }
+  },
+  "answer_bank": {
+    "_note": "Reusable essay answers. Only entries with approved: true are ever filled, and only into prompts that match and fit the length limit.",
+    "entries": [
+      {
+        "id": "intro",
+        "match": "tell (us|me) (a (bit|little) )?about yourself|introduce yourself|brief (bio|introduction|summary)|describe yourself|who are you",
+        "text": "Write your own short introduction here.",
+        "approved": false
+      },
+      {
+        "id": "teamwork",
+        "match": "(time|example|situation|experience).{0,60}(team|led|lead|leadership|collaborat|managed (a|people))|leadership experience",
+        "text": "Write a specific teamwork story here.",
+        "approved": false
+      }
+    ]
+  }
+}

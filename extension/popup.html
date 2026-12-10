@@ -1,0 +1,38 @@
+<!doctype html><html><head><meta charset="utf-8"><script src="theme.js"></script><style>
+@font-face{font-family:"Autofill Sans";src:url(fonts/Geist-Variable.woff2) format("woff2");font-weight:100 900}
+:root{--paper:#f1ece2;--card:#f8f5ef;--deep:#ebe5d9;--ink:#16130f;--ink2:#3f3c37;--ink3:#5f5a52;--rule:#16130f24;--btn:#16130f;--btnfg:#f1ece2;--bad:#963c17;--sans:"Autofill Sans","Allo",-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#16130f;--card:#1d1a16;--deep:#28241f;--ink:#f1ece2;--ink2:#d3ccc0;--ink3:#a59f93;--rule:#f1ece224;--btn:#f1ece2;--btnfg:#16130f;--bad:#f0a580}}
+:root[data-theme=dark]{--paper:#16130f;--card:#1d1a16;--deep:#28241f;--ink:#f1ece2;--ink2:#d3ccc0;--ink3:#a59f93;--rule:#f1ece224;--btn:#f1ece2;--btnfg:#16130f;--bad:#f0a580}
+:root{color-scheme:light dark}:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+html,body{overflow-x:hidden}body{font:420 13px/1.45 var(--sans);width:320px;max-width:320px;box-sizing:border-box;overflow-wrap:anywhere;margin:0;padding:14px;background:var(--paper);color:var(--ink);-webkit-font-smoothing:antialiased}
+.hd{display:flex;align-items:center;gap:8px;margin-bottom:10px}.hd b{font-size:20px;font-weight:720;letter-spacing:-.035em;flex:1}.ver{font:500 11px var(--mono);color:var(--ink3)}
+.card{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--rule);padding:10px 12px;margin-bottom:10px}
+.mut{color:var(--ink3)} .t{font-weight:650;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+label{display:block;font:650 11px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink2);margin:12px 0 6px}
+.row{display:flex;gap:6px} select{flex:1;min-width:0;font:600 13px var(--sans);padding:7px 8px;border-radius:10px;border:0;box-shadow:0 0 0 1px var(--rule);background:var(--card);color:var(--ink)}
+button{font:620 13px/1 var(--sans);letter-spacing:-.01em;cursor:pointer;border-radius:10px;border:0;box-shadow:0 0 0 1px var(--rule);background:var(--card);color:var(--ink);padding:8px 12px;transition:box-shadow .2s cubic-bezier(.22,1,.36,1)}
+button:hover{box-shadow:0 0 0 1px var(--rule),0 6px 16px rgba(22,19,15,.12)}
+.go{display:flex;width:100%;margin-top:10px;padding:0;background:var(--btn);color:var(--btnfg);box-shadow:none;overflow:hidden}
+.go span{flex:1;padding:11px 14px;text-align:left}.go kbd{padding:11px 12px;border-left:1px solid color-mix(in srgb,var(--btnfg) 20%,transparent);font:500 12px/1 var(--mono);opacity:.65;background:none;border-radius:0}
+.go:disabled{opacity:.6;cursor:default}
+.bar{height:4px;background:var(--deep);border-radius:999px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--ink);border-radius:999px}
+.n{font-family:var(--mono);font-size:12px}
+ul{margin:4px 0 0;padding-left:16px} li{margin:2px 0}
+.sw{display:flex;align-items:center;gap:8px;margin-top:12px;font:420 12.5px var(--sans);color:var(--ink2);cursor:pointer;text-transform:none;letter-spacing:0}
+.sw input{accent-color:var(--ink)}
+.ft{margin-top:10px;padding-top:10px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--ink3)} .ft kbd{font:500 11px var(--mono);border-radius:5px;box-shadow:0 0 0 1px var(--rule);padding:1px 5px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.seg{display:flex;padding:2px;border-radius:9px;background:var(--deep);box-shadow:0 0 0 1px var(--rule)}
+.seg button{box-shadow:none;background:none;padding:4px 8px;font:600 11px/1 var(--sans);color:var(--ink3);border-radius:7px}
+.seg button:hover{box-shadow:none;color:var(--ink)}.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--rule)}
+</style></head><body>
+<div class="hd"><b>Autofill.</b><div class="seg" id="theme" role="group" aria-label="Theme"><button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div><span class="ver" id="ver"></span></div>
+<div class="card" id="det"><span class="mut">Detecting…</span></div>
+<label for="v">Resume</label>
+<div class="row"><select id="v"></select><button id="pv" title="Open this resume PDF">Preview</button></div>
+<button class="go" id="go"><span>Fill this page</span><kbd>⌥⇧F</kbd></button>
+<div class="card" id="out" hidden></div>
+<label class="sw"><input type="checkbox" id="pill"> Show the Autofill button on job forms</label>
+<div class="ft"><kbd>⌥⇧F</kbd> fill · <kbd>⌥⇧N</kbd> next field · never submits</div>
+<script src="popup.js"></script>
+</body></html>

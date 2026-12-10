@@ -1,0 +1,58 @@
+{
+  "_note": "Encodes variants/WHICH_RESUME.md. Title patterns pick a family; if the title hits two families (or none), the posting's verbs break the tie. Regexes are case-insensitive. Rules marked exclusive (the families added 2026-12-06, plus AI added 2026-12-10) win outright when exactly one of them matches the title.",
+  "title_rules": [
+    {
+      "variant": "ai",
+      "exclusive": true,
+      "re": "\\b(ai\\b|a\\.i\\.|artificial intelligence|machine learning|ml\\b|genai|gen ai|generative|llms?\\b|large language|nlp\\b|natural language|prompt)"
+    },
+    {
+      "variant": "sourcing",
+      "exclusive": true,
+      "re": "\\b(sourcing|procurement|purchasing|supply chain|supplier|vendor management|category manag)"
+    },
+    {
+      "variant": "fraud_ts",
+      "exclusive": true,
+      "re": "\\b(fraud|trust (and|&) safety|trust & safety|t&s\\b|anti-money|aml\\b|financial crimes?|fincrime|risk operations|risk ops)"
+    },
+    {
+      "variant": "people_analytics",
+      "exclusive": true,
+      "re": "\\b(people analytics|hr analytics|human resources analytics|workforce (analytics|insights|planning)|talent analytics|people (data|insights)|people operations)"
+    },
+    {
+      "variant": "bizops",
+      "exclusive": true,
+      "re": "\\b(bizops|biz ops|strategy (and|&) operations|strategy & ops|strategy and ops|s&o\\b|revenue operations|revops|sales operations|sales ops|gtm operations|go-to-market operations|chief of staff)"
+    },
+    {
+      "variant": "product",
+      "re": "\\b(product|apm\\b|tpm\\b|technical program manag|program manager, technical)"
+    },
+    {
+      "variant": "data_analytics",
+      "re": "\\b(data|analytics|product analyst|business intelligence|bi analyst|insights?|automation|quantitative)"
+    },
+    {
+      "variant": "consulting_ba",
+      "re": "\\b(consult|advisory|risk|audit|business analyst|business systems analyst|bsa\\b|it business analyst|business operations|operations|process improvement|project analyst|program analyst|digital transformation|digital|strategy|public sector|governance|compliance|controls?)"
+    }
+  ],
+  "verb_rules": {
+    "product": "\\b(build|built|ship|shipping|roadmap|launch|user research|product requirements|prd|feature|prioritiz)",
+    "data_analytics": "\\b(analy[sz]e|analysis|model(ing|s)?|dashboard|visuali[sz]|sql|python|tableau|power bi|statistic|regression|metrics)",
+    "consulting_ba": "\\b(requirements|client|controls?|stakeholder|process|audit|risk|compliance|documentation|gap analysis)",
+    "sourcing": "\\b(sourcing|procure|supplier|vendor|spend|purchas|contract|negotiat|rfp|rfq)",
+    "fraud_ts": "\\b(fraud|abuse|trust|safety|investigat|detect|anomal|policy enforcement|chargeback|risk signals?)",
+    "people_analytics": "\\b(people|employee|workforce|talent|attrition|retention|engagement survey|headcount|hr\\b)",
+    "bizops": "\\b(operating cadence|okrs?|business reviews?|forecast|go-to-market|gtm|revenue|cross-functional|planning|strategic initiatives)",
+    "ai": "\\b(llms?\\b|genai|generative|machine learning|prompt|nlp\\b|natural language|ai\\b|artificial intelligence|model evaluation|rag\\b|agents?\\b)"
+  },
+  "tie_order": [
+    "consulting_ba",
+    "data_analytics",
+    "product"
+  ],
+  "default": "consulting_ba"
+}

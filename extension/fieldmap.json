@@ -1,0 +1,468 @@
+{
+  "_note": "Label rules: the first rule whose `re` matches a field's question text (lowercased) wins, so specific rules come before general ones. `answer` is a path into profile.json. `kinds` limits a rule to text / choice / check fields. `ats` blocks add selector rules (CSS -> answer path) that win over label rules on that ATS. See README 'Adding an ATS'.",
+  "skip": "password|captcha|recaptcha|hcaptcha|verification code|one-time|otp\\b|security question|cover letter|signature|ssn|social security|date of birth|birth ?date|salary|compensation|pay expectation|desired (pay|rate)|referred by|referr(er|al) name|who referred|employee id|^website|portfolio|twitter|^x\\b",
+  "rules": [
+    {
+      "id": "if_yes_followup",
+      "re": "^if (yes|so)\\b",
+      "answer": "answers.outside_activities",
+      "kinds": [
+        "text"
+      ],
+      "_note": "Filled with N/A only when the previous answered question was No; otherwise left for you."
+    },
+    {
+      "id": "sms",
+      "re": "\\bsms\\b|text messag|whatsapp",
+      "answer": "answers.sms_consent"
+    },
+    {
+      "id": "sanctions",
+      "re": "sanction|export control|embargo|ofac|itar|ear\\b.*(control|regulat)",
+      "answer": "answers.sanctions"
+    },
+    {
+      "id": "sponsorship",
+      "re": "sponsor|visa|h-?1b|immigration (status|support)",
+      "answer": "answers.sponsorship"
+    },
+    {
+      "id": "work_auth",
+      "re": "authori[sz]ed to work|legally (authorized|eligible|able|permitted) to work|eligib(le|ility) to work|right to work|work authori[sz]ation|employment eligib",
+      "answer": "answers.work_authorized"
+    },
+    {
+      "id": "citizen",
+      "re": "u\\.?s\\.? citizen|citizenship status|are you a citizen",
+      "answer": "answers.us_citizen",
+      "kinds": [
+        "choice"
+      ]
+    },
+    {
+      "id": "over18",
+      "re": "18 (years|or older)|at least 18|over (the age of )?18",
+      "answer": "answers.over_18"
+    },
+    {
+      "id": "prior_emp",
+      "re": "(previously|ever|formerly|currently or previously) (been )?(employed|worked|work)|former (employee|worker|contractor)|worked (for|at|with) .{0,40}(before|previously|in the past)|(are|were) you (a )?(current|former) (employee|worker)",
+      "answer": "answers.prior_employment"
+    },
+    {
+      "id": "relatives",
+      "re": "relative|related to|family member|conflict of interest|government official|public official|close (personal )?relationship|know (any|someone)|personal relationship",
+      "answer": "answers.relatives_conflict"
+    },
+    {
+      "id": "outside",
+      "re": "outside (business|activit|employment|interest)|other business",
+      "answer": "answers.outside_activities"
+    },
+    {
+      "id": "relocate",
+      "re": "relocat",
+      "answer": "answers.relocate"
+    },
+    {
+      "id": "onsite",
+      "re": "(able|willing) to (work|commute|come|report)( to)? (on-?site|in[- ]person|in (the |our )?office|hybrid)|in-office (requirement|schedule)|on-?site (requirement|schedule|work)|hybrid (schedule|work|model)|work in person|willing (and|or) able to (work|commute|report|be)|based (out of|in) .{0,60}office|(commute|report) to (the|our) office|in[- ]office",
+      "answer": "answers.onsite",
+      "kinds": [
+        "choice",
+        "check"
+      ]
+    },
+    {
+      "id": "grad2028",
+      "re": "graduat(e|ing|ion) (in|by|between)? ?.{0,20}2028",
+      "answer": "answers.graduating_2028",
+      "kinds": [
+        "choice",
+        "check"
+      ]
+    },
+    {
+      "id": "enrolled",
+      "re": "currently (enrolled|pursuing|a student|attending)|are you (a )?(current )?student|still (a )?student",
+      "answer": "answers.enrolled_student",
+      "kinds": [
+        "choice",
+        "check"
+      ]
+    },
+    {
+      "id": "transgender",
+      "re": "transgender",
+      "answer": "answers.transgender"
+    },
+    {
+      "id": "orientation",
+      "re": "sexual orientation",
+      "answer": "answers.sexual_orientation"
+    },
+    {
+      "id": "lgbtq",
+      "re": "lgbt",
+      "answer": "answers.lgbtq"
+    },
+    {
+      "id": "hispanic",
+      "re": "hispanic|latin[oax]",
+      "answer": "answers.hispanic"
+    },
+    {
+      "id": "race",
+      "re": "\\brace\\b|ethnicity|racial",
+      "answer": "answers.race"
+    },
+    {
+      "id": "veteran",
+      "re": "veteran|military|armed forces|uniformed service",
+      "answer": "answers.veteran"
+    },
+    {
+      "id": "disability",
+      "re": "disabilit",
+      "answer": "answers.disability"
+    },
+    {
+      "id": "gender",
+      "re": "gender|\\bsex\\b",
+      "answer": "answers.gender"
+    },
+    {
+      "id": "heard",
+      "re": "how did you (hear|learn|find)|where did you (hear|find|learn)|how were you referred|^source\\b|referral source|application source",
+      "answer": "answers.heard_about"
+    },
+    {
+      "id": "term",
+      "re": "which (term|season|session)|internship (term|season|period|session)|term of interest|semester of interest",
+      "answer": "answers.internship_term",
+      "kinds": [
+        "choice"
+      ]
+    },
+    {
+      "id": "res_state",
+      "re": "state (in which|where) you (currently )?(reside|live)|state of residence|(which|what) state (do you )?(currently )?(reside|live)|state you (currently )?(reside|live)",
+      "answer": "address.state"
+    },
+    {
+      "id": "edu_start_mo",
+      "re": "start (date )?month|(from|start).{0,10}\\bmonth",
+      "answer": "education.start_month",
+      "maxlen": 40
+    },
+    {
+      "id": "edu_start_yr",
+      "re": "start (date )?year|(from|start).{0,10}\\byear",
+      "answer": "education.start_year",
+      "maxlen": 40
+    },
+    {
+      "id": "edu_end_mo",
+      "re": "end (date )?month|graduation month|(to|end).{0,10}\\bmonth",
+      "answer": "education.end_month",
+      "maxlen": 40
+    },
+    {
+      "id": "edu_end_yr",
+      "re": "end (date )?year|graduation year|year of graduation|class of|(to|end).{0,10}\\byear",
+      "answer": "education.end_year",
+      "maxlen": 40
+    },
+    {
+      "id": "grad_date",
+      "re": "(expected |anticipated )?graduation( date)?|when (do|will) you graduate|graduation term",
+      "answer": "education.grad",
+      "compose": {
+        "text": "education.grad_text",
+        "choices": "education.grad_choices"
+      },
+      "maxlen": 80
+    },
+    {
+      "id": "start_date",
+      "re": "start date|available to start|earliest (start|available)|availability|when can you (start|begin)|date available",
+      "answer": "answers.start_date"
+    },
+    {
+      "id": "year_school",
+      "re": "year in school|class standing|current year|academic (year|standing|level)|school year|classification|year of study",
+      "answer": "education.year_in_school",
+      "kinds": [
+        "choice"
+      ],
+      "maxlen": 80
+    },
+    {
+      "id": "gpa",
+      "re": "\\bgpa\\b|grade point",
+      "answer": "education.gpa",
+      "compose": {
+        "text": "education.gpa_text",
+        "numeric": "education.gpa"
+      }
+    },
+    {
+      "id": "school",
+      "re": "school|university|college|institution",
+      "answer": "education.school",
+      "compose": {
+        "text": "education.school.0",
+        "choices": "education.school",
+        "search": "education.school_search"
+      },
+      "not": "high school|graduat|year|degree"
+    },
+    {
+      "id": "degree",
+      "re": "\\bdegree\\b",
+      "answer": "education.degree",
+      "not": "pursuing|currently|graduat"
+    },
+    {
+      "id": "discipline",
+      "re": "discipline|major|field of study|area of study|concentration|program of study",
+      "answer": "education.discipline",
+      "compose": {
+        "text": "education.major_text",
+        "choices": "education.discipline"
+      }
+    },
+    {
+      "id": "consent",
+      "re": "\\bi (agree|acknowledge|consent|certify|understand|confirm|accept|attest)|privacy|terms (and|&) conditions|terms of (use|service)|data (processing|protection)|\\bgdpr|\\bai (policy|use)|talent community|accurate (and complete|to the best)|candidate (privacy|data)|acknowledg",
+      "answer": "answers.consent",
+      "kinds": [
+        "check",
+        "choice"
+      ]
+    },
+    {
+      "id": "pref_name",
+      "re": "preferred (first )?name|nickname|goes by",
+      "answer": "identity.preferred_name",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "first_name",
+      "re": "first name|given name|legal first",
+      "answer": "identity.first_name",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "middle_name",
+      "re": "middle name",
+      "answer": "identity.middle_name",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "last_name",
+      "re": "last name|family name|surname|legal last",
+      "answer": "identity.last_name",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "legal_name",
+      "re": "legal name|full legal",
+      "answer": "identity.legal_name",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "full_name",
+      "re": "^(your )?(full )?name\\b",
+      "answer": "identity.full_name",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "email",
+      "re": "e-?mail",
+      "answer": "identity.email",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "phone_country",
+      "re": "(phone|country) (country )?code|phone country|country (dial|calling)",
+      "answer": "identity.phone_country",
+      "kinds": [
+        "choice"
+      ]
+    },
+    {
+      "id": "phone_type",
+      "re": "phone (device )?type|type of phone",
+      "answer": "identity.phone_type",
+      "kinds": [
+        "choice"
+      ]
+    },
+    {
+      "id": "phone",
+      "re": "phone|mobile|cell",
+      "answer": "identity.phone",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "linkedin",
+      "re": "linked ?in",
+      "answer": "identity.linkedin",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "github",
+      "re": "github",
+      "answer": "identity.github",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "addr1",
+      "re": "address( line)? ?1|street|^address$|mailing address|home address",
+      "answer": "address.line1",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "city",
+      "re": "\\bcity\\b|town",
+      "answer": "address.city",
+      "kinds": [
+        "text"
+      ],
+      "not": "location"
+    },
+    {
+      "id": "state",
+      "re": "\\bstate\\b|province|region",
+      "answer": "address.state",
+      "not": "united states|statement|country"
+    },
+    {
+      "id": "zip",
+      "re": "zip|postal",
+      "answer": "address.zip",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "county",
+      "re": "\\bcounty\\b",
+      "answer": "address.county",
+      "kinds": [
+        "text"
+      ]
+    },
+    {
+      "id": "country",
+      "re": "\\bcountry\\b",
+      "answer": "address.country",
+      "not": "citizenship|code"
+    },
+    {
+      "id": "location",
+      "re": "location|where (are you|do you) (currently )?(located|based|live|reside)|current (city|residence)|city,? state",
+      "answer": "location",
+      "compose": {
+        "text": "location.text",
+        "choices": "location.choices",
+        "search": "location.search"
+      },
+      "not": "office location|preferred location|work location|which (office|location)"
+    }
+  ],
+  "ats": {
+    "greenhouse": {
+      "hosts": "greenhouse\\.io",
+      "selectors": {
+        "#first_name": "identity.first_name",
+        "#last_name": "identity.last_name",
+        "#preferred_name": "identity.preferred_name",
+        "#email": "identity.email",
+        "#phone": "identity.phone",
+        "#country": "address.country",
+        "#candidate-location": "location"
+      },
+      "resume": "input[type=file]#resume, input[type=file][id*=resume i]",
+      "transcript": "input[type=file][id*=transcript i]",
+      "title": ".job__title h1, .job__title, h1.app-title, h1"
+    },
+    "lever": {
+      "hosts": "lever\\.co",
+      "selectors": {
+        "input[name=name]": "identity.full_name",
+        "input[name=email]": "identity.email",
+        "input[name=phone]": "identity.phone",
+        "input[name='urls[LinkedIn]']": "identity.linkedin",
+        "input[name='urls[GitHub]']": "identity.github",
+        "#location-input": "location",
+        "select[name='eeo[gender]']": "answers.gender",
+        "select[name='eeo[race]']": "answers.race",
+        "select[name='eeo[veteran]']": "answers.veteran",
+        "select[name='eeo[disability]']": "answers.disability"
+      },
+      "resume": "input[type=file]#resume-upload-input, input[type=file][name=resume]",
+      "resume_wait_ms": 2500,
+      "title": ".posting-headline h2, .posting-header h2, h2"
+    },
+    "ashby": {
+      "hosts": "ashbyhq\\.com",
+      "selectors": {
+        "#_systemfield_email": "identity.email",
+        "#_systemfield_phone": "identity.phone",
+        "#_systemfield_location": "location"
+      },
+      "resume": "input[type=file]#_systemfield_resume",
+      "ignore_files": "autofill|parse",
+      "title": "h1[class*=title], h1"
+    },
+    "rippling": {
+      "hosts": "rippling\\.com",
+      "selectors": {},
+      "resume": "input[type=file][name*=resume i], input[type=file][id*=resume i], input[type=file]",
+      "title": "h1, h2"
+    },
+    "workday": {
+      "hosts": "myworkdayjobs\\.com|myworkdaysite\\.com|workday\\.com",
+      "selectors": {
+        "[data-automation-id=legalNameSection_firstName], input[id$='legalName--firstName']": "identity.first_name",
+        "[data-automation-id=legalNameSection_middleName], input[id$='legalName--middleName']": "identity.middle_name",
+        "[data-automation-id=legalNameSection_lastName], input[id$='legalName--lastName']": "identity.last_name",
+        "[data-automation-id=addressSection_addressLine1], input[id$='address--addressLine1']": "address.line1",
+        "[data-automation-id=addressSection_city], input[id$='address--city']": "address.city",
+        "[data-automation-id=addressSection_postalCode], input[id$='address--postalCode']": "address.zip",
+        "[data-automation-id=addressSection_countryRegion], button[id$='address--countryRegion']": "address.state",
+        "[data-automation-id=countryDropdown], button[id$='country--country']": "address.country",
+        "[data-automation-id=phone-number], input[id$='phoneNumber--phoneNumber']": "identity.phone_digits",
+        "[data-automation-id=phone-device-type], button[id$='phoneNumber--phoneType']": "identity.phone_type",
+        "[data-automation-id=email], input[id$='--email']": "identity.email"
+      },
+      "resume": "input[type=file][data-automation-id=file-upload-input-ref], input[type=file]",
+      "title": "[data-automation-id=jobPostingHeader], h2, h1",
+      "multi_step": true
+    }
+  }
+}

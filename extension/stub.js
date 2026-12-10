@@ -1,0 +1,107 @@
+// Lightweight content script for known ATS hosts (~3 KB). It answers pings, shows the on-page
+// "Autofill" button when a form appears, and loads the full engine (content.js) only when needed.
+(() => {
+  if (window.__jobAutofillStub) return;
+  window.__jobAutofillStub = true;
+  const VERSION = chrome.runtime.getManifest().version;
+  const isTop = window === top;
+  const hasForm = () => document.querySelectorAll("input:not([type=hidden]), select, textarea").length >= 3;
+  const isLogin = () => [...document.querySelectorAll("input[type=password]")].some((e) => e.offsetParent);
+
+  async function engine() {
+    if (window.__jobAutofill) return window.__jobAutofill;
+    const r = await chrome.runtime.sendMessage({ type: "inject" });
+    if (!r || r.error || !window.__jobAutofill) throw new Error("engine load failed: " + ((r && r.error) || "unknown"));
+    return window.__jobAutofill;
+  }
+
+  // Page trigger: answer pings here; load the engine for run / verify.
+  window.addEventListener("message", (e) => {
+    const d = e.data;
+    if (!d || typeof d !== "object" || !d.__jobAutofill) return;
+    if (e.source !== window && e.source !== window.parent) return;
+    if (window.__jobAutofill) return window.__jobAutofill.handlePage(e);
+    if (d.__jobAutofill === "ping") return (e.source || window).postMessage({ __jobAutofill: "pong", id: d.id, version: VERSION, hasForm: hasForm(), frame: isTop ? "top" : "iframe" }, "*");
+    if (d.__jobAutofill === "run" || d.__jobAutofill === "verify")
+      engine().then((api) => api.handlePage(e), (err) => (e.source || window).postMessage({ __jobAutofill: "result", id: d.id, error: String(err) }, "*"));
+  });
+
+  // UI font (Geist, OFL): loaded from bytes so pages can't read extension files and font-src CSP doesn't apply.
+  const loadFont = () => window.__jaFont || (window.__jaFont = chrome.runtime.sendMessage({ type: "font" }).then((r) => {
+    if (!r || !r.b64 || [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Autofill Sans")) return;
+    const b = atob(r.b64); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    const ff = new FontFace("Autofill Sans", u.buffer, { weight: "100 900" });
+    return ff.load().then(() => document.fonts.add(ff));
+  }).catch(() => {}));
+
+  // Theme follows the page, not the OS: ATS pages are almost always light, and dark glass over white reads as a black slab.
+  const pageIsDark = () => {
+    for (const el of [document.body, document.documentElement]) {
+      if (!el) continue;
+      const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+      if (m && (m[3] === undefined || +m[3] > 0.5)) return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2] < 128;
+    }
+    return false;
+  };
+  // Sit above reCAPTCHA's bottom-right badge when the page has one.
+  const bottomOffset = () => { const b = document.querySelector(".grecaptcha-badge"); return b && b.getBoundingClientRect().width > 0 && getComputedStyle(b).visibility !== "hidden" ? 90 : 16; };
+  // Keep an injected node on the page: React/Remix hydration on some ATS pages removes foreign nodes under <html>.
+  const keepAttached = (node, alive) => {
+    let t = null;
+    const mo = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; if (!alive()) return mo.disconnect(); if (!node.isConnected) document.documentElement.appendChild(node); }, 50); });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+    return mo;
+  };
+
+  let THEME = "auto";
+  chrome.storage.onChanged.addListener((c, area) => {
+    if (area !== "local" || !c.theme || !pill) return;
+    THEME = c.theme.newValue || "auto";
+    const b = pill.shadowRoot.querySelector(".b"); if (b) b.classList.toggle("dark", THEME === "dark" || (THEME === "auto" && pageIsDark()));
+  });
+  // On-page button: one click fills the form. Hidden on login pages, tiny iframes, and once the panel is up.
+  let pill = null, shown = false;
+  function showPill() {
+    if (shown || pill || document.getElementById("job-autofill-panel") || innerWidth < 360 || innerHeight < 300 || isLogin() || !hasForm()) return;
+    shown = true;
+    pill = document.createElement("div"); pill.id = "job-autofill-pill";
+    const sh = pill.attachShadow({ mode: "open" });
+    sh.innerHTML = `<style>
+      :host{all:initial}
+      .b{--glass:rgba(250,248,243,.82);--edge:rgba(255,255,255,.75);--sheen:rgba(255,255,255,.5);--ink:#16130f;--rule:rgba(22,19,15,.12);--sh:0 0 0 1px rgba(22,19,15,.08),0 1px 0 0 rgba(255,255,255,.6) inset,0 14px 36px -6px rgba(22,19,15,.3);
+        position:fixed;right:16px;bottom:var(--ja-bottom,16px);z-index:2147483646;display:flex;align-items:stretch;border-radius:12px;background:linear-gradient(150deg,var(--sheen),transparent 45%),var(--glass);-webkit-backdrop-filter:blur(32px) saturate(1.9);backdrop-filter:blur(32px) saturate(1.9);border:1px solid var(--edge);box-shadow:var(--sh);color:var(--ink);
+        font:620 13.5px/1 "Autofill Sans","Allo",-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow:hidden;animation:in .4s cubic-bezier(.22,1,.36,1)}
+      .b.dark{--glass:rgba(22,20,18,.82);--edge:rgba(255,255,255,.16);--sheen:rgba(255,255,255,.09);--ink:#f4f0e8;--rule:rgba(255,255,255,.12);--sh:0 0 0 1px rgba(0,0,0,.35),0 1px 0 0 rgba(255,255,255,.1) inset,0 14px 36px -6px rgba(0,0,0,.55)}
+      @keyframes in{from{opacity:0;transform:translateY(8px) scale(.98)}}
+      button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background .2s}
+      button:hover{background:rgba(127,127,127,.1)}
+      .go{padding:11px 14px}.go svg{width:15px;height:15px}
+      .k{padding:0 12px;border-left:1px solid var(--rule);font-weight:500;font-size:12px;opacity:.75;display:flex;align-items:center}
+      .x{padding:0 12px;border-left:1px solid var(--rule);opacity:.55;font-size:15px}.x:hover{opacity:1}
+      button:focus-visible{outline:2px solid var(--ink);outline-offset:-4px;border-radius:9px}
+      @media (prefers-reduced-motion:reduce){.b{animation:none}}
+      @media (prefers-reduced-transparency:reduce){.b{background:var(--glass);-webkit-backdrop-filter:none;backdrop-filter:none}}</style>
+      <div class="b${THEME === "dark" || (THEME === "auto" && pageIsDark()) ? " dark" : ""}"><button class="go" title="Fill this application"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v9M4 7.5 8 11.5l4-4M3 14h10"/></svg><span class="t">Autofill</span></button><span class="k">⌥⇧F</span><button class="x" title="Hide on this page" aria-label="Hide autofill button">×</button></div>`;
+    sh.querySelector(".x").onclick = () => { pill.remove(); pill = null; };
+    const node = pill; keepAttached(node, () => pill === node && !document.getElementById("job-autofill-panel"));
+    sh.querySelector(".go").onclick = async () => {
+      const go = sh.querySelector(".go"); go.querySelector(".t").textContent = "Filling…"; go.disabled = true;
+      try { await (await engine()).run({ variant: "auto" }); } catch (err) { go.querySelector(".t").textContent = "Failed: open the popup"; console.warn("[job-autofill]", err); return; }
+      if (pill) { pill.remove(); pill = null; }
+    };
+    pill.style.setProperty("--ja-bottom", bottomOffset() + "px");
+    document.documentElement.appendChild(pill);
+    loadFont();
+  }
+  chrome.storage.local.get({ showPill: true, theme: "auto" }).then(({ showPill: on, theme }) => {
+    THEME = theme;
+    if (!on) return;
+    showPill();
+    if (shown) return;
+    // Single-page apps (Workday, Ashby) render the form late: watch for it, throttled, for up to 60 s.
+    let t = null;
+    const mo = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; showPill(); if (shown) mo.disconnect(); }, 500); });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+    setTimeout(() => mo.disconnect(), 60000);
+  }, () => {});
+})();

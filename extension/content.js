@@ -1,0 +1,1062 @@
+// Job Autofill engine. Runs in ATS pages (and their iframes). Local only: no network calls.
+// Never clicks Submit, never presses Enter in form fields (one Workday search-box exception),
+// never touches passwords / CAPTCHAs / account creation, never writes essays.
+(() => {
+  if (window.__jobAutofillLoaded) return;
+  window.__jobAutofillLoaded = true;
+
+  const VERSION = chrome.runtime.getManifest().version;
+  let CFG = null;
+  const TRACE = [];
+  let LAST = []; // what the last fill set, for verify()
+  let running = null;
+  const UNDO = new Map(); // el -> previous value of fields the last fill changed
+  let FILE_EL = null; // the resume input the last fill attached to
+  const handled = new WeakSet();
+
+  // ---------- small utils ----------
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) =>
+    String(s || "")
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/\(required\)|\*|✱/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  const textOf = (n) => (n ? (n.innerText || n.textContent || "").trim() : "");
+  const get = (obj, path) => path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj);
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Compiled-regex cache: rules are compiled once per page instead of once per field per pass.
+  const RX = new Map();
+  const rx = (src, flags = "i") => { const k = flags + "\u0000" + src; let r = RX.get(k); if (!r) { r = new RegExp(src, flags); RX.set(k, r); } return r; };
+  // Resolve when the page stops changing (quietMs with no DOM mutations), or after maxMs.
+  // needChange: wait for at least one mutation first (e.g. Lever parsing an uploaded resume).
+  const waitQuiet = (maxMs, quietMs, needChange = false) => new Promise((res) => {
+    let qt = null;
+    const finish = () => { obs.disconnect(); clearTimeout(qt); clearTimeout(mt); res(); };
+    const obs = new MutationObserver(() => { clearTimeout(qt); qt = setTimeout(finish, quietMs); });
+    obs.observe(document.body || document.documentElement, { childList: true, subtree: true, characterData: true });
+    const mt = setTimeout(finish, maxMs);
+    if (!needChange) qt = setTimeout(finish, quietMs);
+  });
+  const visible = (el) => {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== "hidden" && cs.display !== "none";
+  };
+
+  async function config() {
+    if (!CFG) CFG = await chrome.runtime.sendMessage({ type: "config" });
+    if (!CFG || CFG.error) throw new Error("config load failed: " + (CFG && CFG.error));
+    return CFG;
+  }
+
+  // ---------- ATS + company + title ----------
+  function detectAts(fm) {
+    const h = location.hostname;
+    for (const [name, a] of Object.entries(fm.ats)) if (rx(a.hosts).test(h)) return name;
+    return "generic";
+  }
+  function companyHints() {
+    const segs = location.pathname.split("/").filter(Boolean);
+    const q = new URLSearchParams(location.search);
+    return norm([q.get("for"), segs[0], location.hostname.split(".")[0], document.title].join(" "));
+  }
+  function jobTitle(fm, ats) {
+    const sel = fm.ats[ats] && fm.ats[ats].title;
+    if (sel) for (const el of document.querySelectorAll(sel)) { const t = textOf(el); if (t && t.length < 160) return t; }
+    return document.title || "";
+  }
+
+  // ---------- resume routing (WHICH_RESUME.md) ----------
+  function route(routing, title, text) {
+    const t = norm(title);
+    const hits = routing.title_rules.filter((r) => rx(r.re).test(t)).map((r) => r.variant);
+    const fams = [...new Set(hits)];
+    const ex = [...new Set(routing.title_rules.filter((r) => r.exclusive && rx(r.re).test(t)).map((r) => r.variant))];
+    if (ex.length === 1) return { variant: ex[0], reason: `title "${title}" → ${ex[0]} (specific family)` };
+    if (fams.length === 1) return { variant: fams[0], reason: `title "${title}" → ${fams[0]}` };
+    const pool = fams.length ? fams : Object.keys(routing.verb_rules);
+    const body = norm(text).slice(0, 40000);
+    const scores = {};
+    for (const v of pool) scores[v] = (body.match(rx(routing.verb_rules[v], "gi")) || []).length;
+    const best = pool.slice().sort((a, b) => scores[b] - scores[a] || routing.tie_order.indexOf(a) - routing.tie_order.indexOf(b))[0];
+    if (fams.length > 1) return { variant: best, reason: `title spans ${fams.join("+")}; posting verbs ${JSON.stringify(scores)} → ${best}` };
+    if (scores[best] >= 3) return { variant: best, reason: `title unmatched; posting verbs ${JSON.stringify(scores)} → ${best}` };
+    return { variant: routing.default, reason: `no family signal → default ${routing.default}` };
+  }
+
+  // ---------- question text ----------
+  const CONTROL_SEL = "input:not([type=hidden]), select, textarea, [role=combobox], button[aria-haspopup=listbox]";
+  function ownLabel(el) {
+    const parts = [];
+    const lb = el.getAttribute("aria-labelledby");
+    if (lb) parts.push(lb.split(/\s+/).map((id) => textOf(document.getElementById(id))).join(" "));
+    if (el.id) {
+      try { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) parts.push(textOf(l)); } catch (e) {}
+    }
+    if (!parts.join("").trim()) { const w = el.closest("label"); if (w) parts.push(textOf(w)); }
+    if (!parts.join("").trim() && el.getAttribute("aria-label")) parts.push(el.getAttribute("aria-label"));
+    return parts.join(" ").trim();
+  }
+  // Largest ancestor that holds no form controls other than `members`.
+  function container(members) {
+    let node = members[0].parentElement, best = node || members[0];
+    if (!node) return best;
+    const set = new Set(members);
+    for (let i = 0; node && i < 8 && node !== document.body; i++, node = node.parentElement) {
+      const ctrls = [...node.querySelectorAll(CONTROL_SEL)].filter((c) => !set.has(c) && c.type !== "file" ? visible(c) : false);
+      if (ctrls.length) break;
+      best = node;
+    }
+    return best;
+  }
+  function groupQuestion(members, optionTexts) {
+    const fs = members[0].closest("fieldset");
+    if (fs) { const lg = fs.querySelector("legend"); if (lg && textOf(lg)) return textOf(lg); }
+    const rg = members[0].closest("[role=radiogroup],[role=group]");
+    if (rg) { const t = ownLabel(rg); if (t) return t; }
+    const box = container(members);
+    for (const cand of box.querySelectorAll("label, legend, [class*=label i], [class*=question i], [class*=title i], p, span, div")) {
+      if (members.some((m) => cand.contains(m))) continue;
+      const t = textOf(cand);
+      if (t && !optionTexts.some((o) => norm(o) === norm(t)) && t.length > 2) return t;
+    }
+    let t = textOf(box);
+    for (const m of members) if (m.tagName === "SELECT") t = t.replace(textOf(m), " ");
+    for (const o of optionTexts) t = t.replace(o, " ");
+    t = t.trim();
+    // Shared heading above a pair of controls (e.g. "Start Date" over Month + Year selects)
+    const head = headingAbove(box);
+    return (head && !norm(t).includes(norm(head)) ? head + " " : "") + t;
+  }
+  function headingAbove(box) {
+    for (let n = box, i = 0; n && i < 4; n = n.parentElement, i++) {
+      for (let s = n.previousElementSibling, j = 0; s && j < 2; s = s.previousElementSibling, j++) {
+        if (s.querySelector && s.querySelector(CONTROL_SEL)) break;
+        const t = textOf(s);
+        if (t && t.length < 80) return t;
+      }
+    }
+    return "";
+  }
+  function fileQuestion(el) {
+    const up = el.id && document.getElementById("upload-label-" + el.id);
+    if (up && textOf(up)) return textOf(up);
+    const own = ownLabel(el);
+    if (own && !/^(attach|upload|choose|browse|drop|select)\b/i.test(own.trim())) return own;
+    const g = groupQuestion([el], []).replace(/\b(attach|dropbox|google drive|enter manually|accepted file types.*)/gi, " ").replace(/\s+/g, " ").trim();
+    return g || own || "";
+  }
+  function fieldQuestion(el) {
+    if (el.type === "file") return fileQuestion(el);
+    let own = ownLabel(el);
+    if (el.tagName === "SELECT" && own && norm(own) === norm(textOf(el))) own = "";
+    if (own && own.length > 1) return own;
+    const ph = (el.placeholder || (el.tagName === "SELECT" && el.options[0] && !el.options[0].value ? el.options[0].text : "") || "").replace(/\.\.\.|…/g, "").trim();
+    const g = groupQuestion([el], []);
+    const q = (g + (ph && !/^(type here|select|choose|search)/i.test(ph) && !norm(g).includes(norm(ph)) ? " " + ph : "")).trim();
+    return q || el.name || el.id || "";
+  }
+  function isRequired(el, rawQ) {
+    return !!(el.required || el.getAttribute("aria-required") === "true" || /\*|✱|\(required\)/i.test(rawQ));
+  }
+
+  // ---------- answers ----------
+  function resolve(profile, rule, company) {
+    let a;
+    if (rule.compose) {
+      a = {};
+      for (const [k, p] of Object.entries(rule.compose)) a[k] = get(profile, p);
+    } else {
+      const v = get(profile, rule.answer);
+      if (v == null) return null;
+      if (typeof v === "string") a = { text: v, choices: [v] };
+      else if (typeof v === "number") a = { text: String(v), numeric: v, choices: [String(v)] };
+      else if (Array.isArray(v)) a = { text: v[0], choices: v };
+      else a = { ...v };
+    }
+    if (a.enabled === false) return null;
+    if (a.text == null && a.choices) a.text = a.choices[0];
+    if (!a.choices && a.text != null) a.choices = [a.text];
+    if (a.yes_if_company && a.yes_if_company.some((c) => new RegExp(`\\b${esc(c)}\\b`).test(company)))
+      a = { ...a, text: "Yes", choices: ["Yes"], check: true };
+    return a;
+  }
+  function matchRule(fm, profile, q, kind, el, ats, company) {
+    // selector rules first
+    const sel = fm.ats[ats] && fm.ats[ats].selectors;
+    if (sel) for (const [css, path] of Object.entries(sel)) {
+      try { if (el && el.matches(css)) { const r = fm.rules.find((x) => x.answer === path) || { answer: path }; return { rule: r, ans: resolve(profile, r, company) }; } } catch (e) {}
+    }
+    const nq = norm(q);
+    if (!nq) return null;
+    if (rx(fm.skip).test(nq)) return { skip: true };
+    if (kind === "text" && nq.length > 200) return null;
+    for (const r of fm.rules) {
+      if (r.kinds && !r.kinds.includes(kind)) continue;
+      if (!rx(r.re).test(nq)) continue;
+      if (r.not && rx(r.not).test(nq)) continue;
+      if (r.maxlen && nq.length > r.maxlen) continue;
+      return { rule: r, ans: resolve(profile, r, company) };
+    }
+    return null;
+  }
+
+  // ---------- answer bank (approved essay answers only) ----------
+  function bankAnswer(profile, q, variant, el) {
+    const bank = profile.answer_bank && profile.answer_bank.entries;
+    if (!bank) return null;
+    const nq = norm(q);
+    if (/\bwhy\b.{0,40}\b(us|company|join|work (at|for|here)|interested in (this|our))\b/.test(nq)) return null; // company-specific: always written fresh
+    // Behavioral prompts that need a specific story (conflict, failure, criticism) never get a stock answer.
+    if (/\b(disagre|conflict|confront|tension|clash|difficult (person|people|coworker|co-worker|teammate|colleague|manager|client|stakeholder)|fail|mistake|weakness|critici|negative feedback|feedback you (received|got)|push(ed)? back|didn.t go (well|as planned))/.test(nq)) return null;
+    for (const b of bank) {
+      if (!b.approved) continue;
+      if (b.variants && !b.variants.includes(variant)) continue;
+      if (!rx(b.match).test(nq)) continue;
+      if (b.not && rx(b.not).test(nq)) continue;
+      const words = b.text.split(/\s+/).length;
+      const wl = nq.match(/(\d{2,4})\s*words?/); if (wl && words > +wl[1]) return { tooLong: `${words} words > limit ${wl[1]}` };
+      const cl = nq.match(/(\d{3,5})\s*char/); const ml = el.maxLength > 0 ? el.maxLength : cl ? +cl[1] : 0;
+      if (ml && b.text.length > ml) return { tooLong: `${b.text.length} chars > limit ${ml}` };
+      return { id: b.id, text: b.text };
+    }
+    return null;
+  }
+
+  // ---------- option matching ----------
+  function nums(s) { return (s.match(/\d+(\.\d+)?/g) || []).map(Number); }
+  function pickOption(opts, ans) {
+    const list = opts.map((o) => ({ ...o, n: norm(o.text) })).filter((o) => o.n && !/^(select|choose|--|please select)/.test(o.n));
+    if (ans.numeric != null) {
+      const v = ans.numeric; let best = null, bestW = 1e9;
+      for (const o of list) {
+        const ns = nums(o.n); if (!ns.length) continue;
+        let lo = -1e9, hi = 1e9;
+        if (ns.length >= 2) { lo = Math.min(ns[0], ns[1]); hi = Math.max(ns[0], ns[1]); }
+        else if (/\+|above|higher|greater|or more|at least|over/.test(o.n)) lo = ns[0];
+        else if (/below|less|under|lower/.test(o.n)) hi = ns[0];
+        else if (ns[0] === v) { lo = hi = v; } else continue;
+        if (v >= lo && v <= hi && hi - lo < bestW) { best = o; bestW = hi - lo; }
+      }
+      if (best) return best;
+      // Single-value lists (4.0, 3.9, 3.8 ...): take the nearest within 0.05 (skill: "nearest option").
+      let near = null, d = 0.051;
+      for (const o of list) { if (!/^\d(\.\d+)?$/.test(o.n)) continue; const x = Math.abs(Number(o.n) - v); if (x < d) { near = o; d = x; } }
+      if (near) return near;
+    }
+    const cands = (ans.choices || []).filter(Boolean).map(norm);
+    for (const c of cands) { const o = list.find((x) => x.n === c); if (o) return o; }
+    for (const c of cands) { const re = new RegExp(`^${esc(c)}\\b`); const o = list.find((x) => re.test(x.n)); if (o) return o; }
+    for (const c of cands) { if (c.length < 4) continue; const re = new RegExp(`\\b${esc(c)}\\b`); const o = list.find((x) => re.test(x.n)); if (o) return o; }
+    return null;
+  }
+
+  // ---------- low-level setters ----------
+  function setNative(el, value) {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function key(el, k, code) {
+    for (const t of ["keydown", "keyup"]) el.dispatchEvent(new KeyboardEvent(t, { key: k, code: k, keyCode: code, which: code, bubbles: true, cancelable: true }));
+  }
+  // Char-by-char typing for autocompletes that listen to key events (Lever location).
+  async function typeChars(el, text) {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    set.call(el, "");
+    for (const ch of text) {
+      const kc = ch.toUpperCase().charCodeAt(0);
+      const o = { key: ch, code: "Key" + ch.toUpperCase(), keyCode: kc, which: kc, bubbles: true, cancelable: true };
+      el.dispatchEvent(new KeyboardEvent("keydown", o));
+      el.dispatchEvent(new KeyboardEvent("keypress", o));
+      set.call(el, el.value + ch);
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, data: ch, inputType: "insertText" }));
+      el.dispatchEvent(new KeyboardEvent("keyup", o));
+    }
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function realClick(el) {
+    const o = { bubbles: true, cancelable: true, view: window, button: 0 };
+    el.dispatchEvent(new PointerEvent("pointerdown", o));
+    el.dispatchEvent(new MouseEvent("mousedown", o));
+    el.dispatchEvent(new PointerEvent("pointerup", o));
+    el.dispatchEvent(new MouseEvent("mouseup", o));
+    el.click();
+  }
+  const isSubmitish = (el) => el.type === "submit" || /^(submit|apply|send|next|continue|save|sign ?in|log ?in|create account)\b/i.test(textOf(el));
+
+  // ---------- fillers ----------
+  async function fillText(el, ans) {
+    let v = ans.text;
+    if (el.type === "date" && ans.date) v = ans.date;
+    if (v == null || v === "") return false;
+    if (el.type === "number" && !/^\d+(\.\d+)?$/.test(v)) return false;
+    // Workday phone etc. want digits only when pattern says so
+    if (el.type === "tel" && el.closest("[class*=iti], .intl-tel-input")) v = String(v).replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+    const auto = el.getAttribute("aria-autocomplete") === "list" || el.id === "location-input";
+    if (norm(el.value) === norm(v) && !auto) return true;
+    el.focus();
+    if (auto && ans.search) {
+      await typeChars(el, ans.search);
+      const o = await waitOptions(el, 3000);
+      TRACE.push(`auto ${el.id || el.name}: typed=${el.value} opts=${o.map((x) => x.text).join(";").slice(0, 120)}`);
+      const m = o.length && pickOption(o, ans);
+      if (m) { realClick(m.el); await sleep(80); el.blur(); return true; }
+      setNative(el, v);
+    } else setNative(el, v);
+    el.blur();
+    if (/date|mm\/|\/yyyy/i.test(el.placeholder + " " + el.type + " " + (el.getAttribute("aria-haspopup") || ""))) { key(document.activeElement || el, "Escape", 27); document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); document.body.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); }
+    return norm(el.value) === norm(v) || !!el.value;
+  }
+
+  function fillSelect(el, ans) {
+    const opts = [...el.options].map((o) => ({ el: o, text: o.text || o.value }));
+    const m = pickOption(opts, ans);
+    if (!m) return false;
+    if (el.value === m.el.value) return true;
+    setNative(el, m.el.value);
+    return el.value === m.el.value;
+  }
+
+  function listboxFor(el) {
+    const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
+    if (id) { const lb = document.getElementById(id); if (lb) return lb; }
+    const boxes = [...document.querySelectorAll("[role=listbox], .select__menu, [class*=menu-list], .dropdown-results, [data-automation-id=activeListContainer]")].filter(visible);
+    return boxes[boxes.length - 1] || null;
+  }
+  function currentOptions(el) {
+    const lb = listboxFor(el);
+    let nodes = lb ? [...lb.querySelectorAll("[role=option], [class*=option]:not([class*=options])")] : [];
+    if (!nodes.length && el.id === "location-input") nodes = [...document.querySelectorAll(".dropdown-location, .dropdown-results > *")];
+    return nodes.filter(visible).map((n) => ({ el: n, text: textOf(n) })).filter((o) => o.text && !/^(loading|no options|no results|searching)/i.test(o.text));
+  }
+  async function waitOptions(el, ms, stableMs = 120) {
+    const t0 = performance.now(); let last = "", stableSince = 0, opts = [];
+    while (performance.now() - t0 < ms) {
+      opts = currentOptions(el);
+      const sig = opts.map((o) => o.text).join("|");
+      if (opts.length) { if (sig === last) { if (performance.now() - stableSince > stableMs) return opts; } else { last = sig; stableSince = performance.now(); } }
+      await sleep(25);
+    }
+    return opts;
+  }
+  function comboValue(el) {
+    const ctl = el.closest("[class*=control]") || el.closest("[class*=container]") || el.closest("[class*=select]");
+    const sv = ctl && ctl.querySelector("[class*=single-value], [class*=singleValue], [class*=multi-value__label]");
+    if (sv) return textOf(sv);
+    if (el.tagName === "BUTTON") return textOf(el);
+    return el.value || "";
+  }
+  async function fillCombo(el, ans) {
+    const cur = comboValue(el);
+    if (cur && pickOption([{ el, text: cur }], ans)) return true;
+    if (el.tagName === "BUTTON" || el.getAttribute("role") === "combobox" && el.tagName !== "INPUT") {
+      realClick(el);
+    } else {
+      el.focus();
+      const ctl = el.closest("[class*=control]");
+      if (ctl) ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      key(el, "ArrowDown", 40);
+    }
+    let opts = await waitOptions(el, 300, 40);
+    let m = opts.length ? pickOption(opts, ans) : null;
+    if (!m && el.tagName === "INPUT") {
+      const term = ans.search || (ans.choices && ans.choices[0]) || ans.text;
+      if (term) {
+        setNative(el, term);
+        if (el.getAttribute("data-automation-id") === "searchBox") key(el, "Enter", 13); // Workday prompt search; does not submit
+        opts = await waitOptions(el, 2500);
+        m = opts.length ? pickOption(opts, ans) : null;
+      }
+    }
+    if (m) { m.el.scrollIntoView({ block: "nearest" }); realClick(m.el); await sleep(30); }
+    else { if (el.tagName === "INPUT" && el.value) setNative(el, ""); key(el, "Escape", 27); }
+    if (el.blur) el.blur();
+    return !!m;
+  }
+
+  async function fillRadios(radios, ans, labels) {
+    const opts = radios.map((r, i) => ({ el: r, text: labels[i] }));
+    const m = pickOption(opts, ans);
+    if (!m) return false;
+    if (m.el.checked) return true;
+    m.el.click();
+    if (!m.el.checked) { const l = m.el.closest("label") || (m.el.id && document.querySelector(`label[for="${CSS.escape(m.el.id)}"]`)); if (l) l.click(); }
+    return m.el.checked;
+  }
+  async function fillButtons(btns, ans) {
+    const opts = btns.map((b) => ({ el: b, text: textOf(b) }));
+    const m = pickOption(opts, ans);
+    if (!m || isSubmitish(m.el)) return false;
+    const on = (b) => b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" || /(^|[_-])(active|selected|checked)/i.test(b.className);
+    if (on(m.el)) return true; // Ashby: second click toggles off
+    realClick(m.el);
+    await sleep(30);
+    return true;
+  }
+  function fillCheck(el, want) {
+    if (el.checked === want) return true;
+    el.click();
+    if (el.checked !== want) { const l = el.closest("label") || (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)); if (l) l.click(); }
+    return el.checked === want;
+  }
+  async function attachFile(input, file) {
+    const b = atob(file.b64); const bytes = new Uint8Array(b.length);
+    for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return input.files.length === 1;
+  }
+
+  // ---------- field discovery ----------
+  function discover(root) {
+    const fields = [];
+    const all = [...root.querySelectorAll("input, select, textarea, [role=combobox], button")];
+    const radiosByName = new Map(), checksByName = new Map(), btnGroups = new Map();
+    for (const el of all) {
+      if (handled.has(el)) continue;
+      if (el.closest("#job-autofill-panel")) continue;
+      const tag = el.tagName, type = (el.type || "").toLowerCase();
+      if (el.disabled || el.readOnly && tag !== "BUTTON" && el.getAttribute("role") !== "combobox") continue;
+      if (type === "password" || type === "hidden" || type === "submit" || type === "image" || type === "reset") continue;
+      if (el.closest("iframe, [class*=captcha i], [id*=captcha i]")) continue;
+      if (/requiredInput|dummy/i.test(el.className) || el.getAttribute("aria-hidden") === "true" || /^iti-\d+__search/.test(el.id)) continue;
+      if (type === "file") { fields.push({ kind: "file", el }); continue; }
+      if (tag === "BUTTON") {
+        if (el.getAttribute("aria-haspopup") === "listbox") { if (visible(el)) fields.push({ kind: "choice", sub: "combo", el }); continue; }
+        const t = norm(textOf(el));
+        if (/^(yes|no)\b/.test(t) && t.length < 40 && el.type !== "submit") {
+          const p = el.parentElement; if (!btnGroups.has(p)) btnGroups.set(p, []); btnGroups.get(p).push(el);
+        }
+        continue;
+      }
+      if (!visible(el) && !(type === "radio" || type === "checkbox")) continue;
+      if (type === "radio") { const k = el.name || el.closest("[role=radiogroup],fieldset") || el; if (!radiosByName.has(k)) radiosByName.set(k, []); radiosByName.get(k).push(el); continue; }
+      if (type === "checkbox") { const k = el.name || el; if (!checksByName.has(k)) checksByName.set(k, []); checksByName.get(k).push(el); continue; }
+      if (tag === "SELECT") { fields.push({ kind: "choice", sub: "select", el }); continue; }
+      if (el.getAttribute("role") === "combobox" && !(el.id === "location-input")) {
+        if (tag === "INPUT" || !el.querySelector("input")) fields.push({ kind: "choice", sub: "combo", el });
+        continue;
+      }
+      if (tag === "TEXTAREA" || tag === "INPUT") fields.push({ kind: "text", el });
+    }
+    const optLabel = (r) => textOf(r.closest("label")) || (r.id && textOf(document.querySelector(`label[for="${CSS.escape(r.id)}"]`))) || r.getAttribute("aria-label") || r.value;
+    for (const g of radiosByName.values()) {
+      if (!g.some((r) => visible(r) || visible(r.closest("label") || r.parentElement))) continue;
+      fields.push({ kind: "choice", sub: "radio", els: g, labels: g.map(optLabel) });
+    }
+    for (const g of checksByName.values()) {
+      if (!g.some((r) => visible(r) || visible(r.closest("label") || r.parentElement))) continue;
+      if (g.length === 1) fields.push({ kind: "check", el: g[0], label: optLabel(g[0]) });
+      else fields.push({ kind: "choice", sub: "checks", els: g, labels: g.map(optLabel) });
+    }
+    for (const g of btnGroups.values()) if (g.length >= 2 && g.some(visible)) fields.push({ kind: "choice", sub: "buttons", els: g });
+    const first = (f) => (f.els ? f.els[0] : f.el);
+    return fields.sort((a, b) => (first(a).compareDocumentPosition(first(b)) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  }
+
+  // ---------- main ----------
+  async function run(opts = {}) {
+    const t0 = performance.now();
+    const { profile, fieldmap: fm, routing } = await config();
+    const ats = detectAts(fm);
+    const atsCfg = fm.ats[ats] || {};
+    const company = companyHints();
+    const title = opts.title || jobTitle(fm, ats);
+    const routed = opts.variant && opts.variant !== "auto"
+      ? { variant: opts.variant, reason: "manual override" }
+      : route(routing, title, opts.text ? opts.text : textOf(document.body));
+    const report = { version: VERSION, ats, title, routed_from: opts.text ? "posting text from Claude" : "page text", variant: routed.variant, reason: routed.reason, filled: [], unfilled: [], skipped: [], review: [], cover_letters: [], ms: 0, frame: window === top ? "top" : "iframe" };
+    // Shared hook with the cover-letter skill: never filled here; marked for the skill.
+    const coverField = (el, type, label) => {
+      el.setAttribute("data-autofill-cover-letter", "pending");
+      report.cover_letters.push({ type, label: String(label).slice(0, 120), selector: el.id ? "#" + CSS.escape(el.id) : '[data-autofill-cover-letter="pending"]', required: isRequired(el, label) });
+    };
+    const done = (f, q, value) => report.filled.push({ q: q.slice(0, 90), value: value == null ? "" : String(value).slice(0, 60) });
+    const miss = (f, q, why, el) => report.unfilled.push({ q: q.slice(0, 120), why, required: !!(el && isRequired(el, q)), el, els: f && f.els ? f.els : el ? [el] : [], sub: f && f.sub });
+
+    // 1) files first: parsers (Lever) overwrite fields, so we fill text after.
+    const files = discover(document).filter((f) => f.kind === "file");
+    let waitAfterFiles = 0;
+    for (const f of files) {
+      handled.add(f.el);
+      if (!f.el.isConnected) continue;
+      const own = norm(fieldQuestion(f.el) + " " + (f.el.id || "") + " " + (f.el.name || ""));
+      const around = norm(textOf(container([f.el])).slice(0, 200));
+      const COVER = /cover\s*letter|letter of (interest|intent|motivation)|motivation(al)? letter/;
+      const classify = (t) => (COVER.test(t) ? "cover" : /transcript/.test(t) ? "transcript" : /resume|\bcv\b/.test(t) ? "resume" : null);
+      const primary = atsCfg.resume && f.el.matches(atsCfg.resume.split(",")[0]);
+      if (atsCfg.ignore_files && !primary && rx(atsCfg.ignore_files).test(around)) { report.skipped.push({ q: "autofill-from-resume upload (ignored)" }); continue; }
+      let which = primary ? "resume" : classify(own) || classify(around) || (atsCfg.resume && f.el.matches(atsCfg.resume) && /attach|upload/.test(around) ? "resume" : null);
+      if (which === "cover") { const cl = fieldQuestion(f.el) || "Cover letter"; coverField(f.el, "file", cl); miss(f, cl.replace(/\s*\*\s*$/, "") + " upload" + (/\*/.test(cl) ? "*" : ""), "manual (cover letter)", f.el); continue; }
+      if (!which) { miss(f, fieldQuestion(f.el) || "File upload", "unknown upload", f.el); continue; }
+      if (f.el.files && f.el.files.length) { done(f, which, "already attached"); continue; }
+      if (which === "resume" && rx(esc(profile.resume.attach_as)).test(textOf(container([f.el])))) { done(f, "resume", "already attached"); continue; }
+      const file = await chrome.runtime.sendMessage({ type: "file", which, variant: routed.variant });
+      if (!file || file.error) { miss(f, (fieldQuestion(f.el) || which).slice(0, 100), (file ? file.error : "file missing") + (which === "transcript" ? " (transcript: attach by hand)" : ""), f.el); continue; }
+      if (await attachFile(f.el, file)) { if (which === "resume") FILE_EL = f.el; LAST.push({ kind: "file", els: [f.el], expect: file.name, q: which }); done(f, which, file.name + (which === "resume" ? ` (${routed.variant})` : "")); waitAfterFiles = Math.max(waitAfterFiles, atsCfg.resume_wait_ms || 0); }
+      else miss(f, which, "attach failed", f.el);
+    }
+    if (waitAfterFiles) await waitQuiet(waitAfterFiles, 400, true);
+
+    LAST = [];
+    UNDO.clear();
+    let lastChoice = "";
+    // 2) two passes so dependent questions (e.g. race after Hispanic) get filled
+    for (let pass = 0; pass < 3; pass++) {
+      const fields = discover(document).filter((f) => f.kind !== "file");
+      if (!fields.length) break;
+      let choicesAnswered = 0;
+      for (const f of fields) {
+        const els = (f.els || [f.el]).filter((e) => e.isConnected);
+        if (!els.length) continue;
+        els.forEach((e) => handled.add(e));
+        const el = els[0];
+        let rawQ;
+        if (f.kind === "check") rawQ = (ownLabel(el) || f.label || "") + " " + (f.label === ownLabel(el) ? groupQuestion([el], [f.label]) : "");
+        else if (f.sub === "radio" || f.sub === "checks") rawQ = groupQuestion(els, f.labels);
+        else if (f.sub === "buttons") rawQ = groupQuestion(els, els.map(textOf));
+        else rawQ = fieldQuestion(el);
+        rawQ = rawQ.trim();
+        if (/cover\s*letter|letter of (interest|intent|motivation)|motivation(al)? letter/i.test(rawQ) && f.kind === "text") { coverField(el, "text", rawQ); miss(f, rawQ, "manual (cover letter)", el); continue; }
+        const m = matchRule(fm, profile, rawQ, f.kind, el, ats, company);
+        if (m && m.skip) { report.skipped.push({ q: rawQ.slice(0, 90) }); continue; }
+        const isEssay = f.kind === "text" && (el.tagName === "TEXTAREA" || norm(rawQ).length > 60);
+        if (isEssay && (!m || !m.ans || (m.rule && !["outside", "relatives", "if_yes_followup"].includes(m.rule.id)))) {
+          const b = bankAnswer(profile, rawQ, routed.variant, el);
+          if (b && b.text) {
+            snap(f, els);
+            if (await fillText(el, { text: b.text })) { done(f, rawQ, `answer bank: ${b.id}`); LAST.push({ kind: "text", els: [el], expect: b.text, q: rawQ }); continue; }
+          } else if (b && b.tooLong) { miss(f, rawQ, `essay / free text (yours); bank answer too long: ${b.tooLong}`, el); continue; }
+        }
+        if (!m || !m.ans) {
+          const why = f.kind === "text" && el.tagName === "TEXTAREA" ? "essay / free text (yours)" : "no standing answer";
+          if (f.kind === "check" && !isRequired(el, rawQ)) { report.skipped.push({ q: rawQ.slice(0, 90) }); continue; }
+          if (f.kind === "text" && el.value && el.tagName !== "TEXTAREA") { report.review.push({ q: rawQ.slice(0, 90), value: el.value.slice(0, 40), el }); continue; }
+          miss(f, rawQ || el.name || "(unlabeled)", why, el);
+          continue;
+        }
+        const { ans, rule } = m;
+        if (rule.id === "if_yes_followup") {
+          if (!/^no\b/i.test(lastChoice || "")) { miss(f, rawQ, "follow-up to a Yes answer (yours)", el); continue; }
+        } else if (f.kind === "text" && el.tagName === "TEXTAREA" && !["outside", "relatives"].includes(rule.id)) { miss(f, rawQ, "essay / free text (yours)", el); continue; }
+        let ok = false, val = "";
+        snap(f, els);
+        const tf = performance.now();
+        try {
+          if (f.kind === "text") { ok = await fillText(el, ans); val = ans.text; }
+          else if (f.kind === "check") {
+            const want = ans.check != null ? ans.check : /^yes/i.test(ans.text || "");
+            ok = fillCheck(el, want); val = want ? "checked" : "left unchecked";
+          } else if (f.sub === "select") { ok = fillSelect(el, ans); val = el.selectedOptions[0] && el.selectedOptions[0].text; }
+          else if (f.sub === "combo") { ok = await fillCombo(el, ans); val = comboValue(el); }
+          else if (f.sub === "radio") { ok = await fillRadios(els, ans, f.labels); val = f.labels[els.findIndex((r) => r.checked)]; }
+          else if (f.sub === "buttons") { ok = await fillButtons(els, ans); val = ans.text; }
+          else if (f.sub === "checks") {
+            if (rule.id !== "sanctions" && rule.id !== "consent") { miss(f, rawQ, "multi-select (yours)", el); continue; }
+            const m2 = pickOption(els.map((c, i) => ({ el: c, text: f.labels[i] })), ans);
+            ok = !!m2 && fillCheck(m2.el, true); val = m2 && m2.text;
+          }
+        } catch (e) { ok = false; val = String(e).slice(0, 60); }
+        const dt = performance.now() - tf; if (dt > 250) TRACE.push(`slow ${Math.round(dt)}ms ${f.sub || f.kind}: ${rawQ.slice(0, 40)}`);
+        if (ok && f.kind === "choice") { lastChoice = String(val || ans.text || ""); choicesAnswered++; }
+        if (ok) LAST.push({ kind: f.kind, sub: f.sub, els, expect: f.kind === "check" ? (ans.check != null ? ans.check : /^yes/i.test(ans.text || "")) : val, q: rawQ });
+        if (ok) done(f, rawQ, val); else miss(f, rawQ, `no matching option for ${rule.id || rule.answer}`, el);
+      }
+      if (!choicesAnswered) break; // nothing answered that could reveal a follow-up question
+      await waitQuiet(pass === 0 ? 200 : 120, 60);
+    }
+
+    report.ms = Math.round(performance.now() - t0);
+    renderPanel(report);
+    const out = { ...report, unfilled: report.unfilled.map(({ el, els, ...r }) => r), review: report.review.map(({ el, ...r }) => r) };
+    out.trace = TRACE.splice(0);
+    out.summary = `filled ${report.filled.length} / unfilled ${report.unfilled.length} (${report.unfilled.filter((u) => u.required).length} required) · ${report.variant} · ${report.ms} ms`;
+    try { chrome.runtime.sendMessage({ type: "report", report: out }); } catch (e) {}
+    return out;
+  }
+
+  // ---------- undo / re-attach / next ----------
+  function snap(f, els) {
+    if (f.sub === "combo" || f.sub === "buttons") return; // custom widgets: no reliable way to restore
+    for (const el of els) if (!UNDO.has(el)) UNDO.set(el, { checked: el.checked, value: el.value, sel: el.tagName === "SELECT" ? el.selectedIndex : null });
+  }
+  function undo() {
+    let n = 0;
+    for (const [el, s] of [...UNDO].reverse()) {
+      if (!el.isConnected) continue;
+      if (el.type === "checkbox" || el.type === "radio") {
+        if (el.checked === s.checked) continue;
+        if (el.type === "checkbox" || s.checked) el.click();
+        else { el.checked = false; el.dispatchEvent(new Event("change", { bubbles: true })); }
+      } else if (el.tagName === "SELECT") {
+        if (el.selectedIndex === s.sel) continue;
+        el.selectedIndex = s.sel; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
+      } else { if (el.value === s.value) continue; setNative(el, s.value); }
+      n++;
+    }
+    UNDO.clear(); LAST = LAST.filter((r) => r.kind === "file");
+    return n;
+  }
+  async function reattach(variant) {
+    if (!FILE_EL || !FILE_EL.isConnected) return { error: "The resume field changed on the page. Remove the current file there, then fill again." };
+    const file = await chrome.runtime.sendMessage({ type: "file", which: "resume", variant });
+    if (!file || file.error) return { error: file ? file.error : "file missing" };
+    if (!(await attachFile(FILE_EL, file))) return { error: "attach failed" };
+    const r = LAST.find((x) => x.kind === "file" && x.q === "resume"); if (r) r.expect = file.name;
+    return { ok: true, name: file.name };
+  }
+  function requiredEmpty() {
+    const out = [];
+    for (const el of document.querySelectorAll("input:not([type=hidden]):not([type=file]):not([type=radio]):not([type=checkbox]), select, textarea")) {
+      if (!visible(el) || el.disabled || el.closest("#job-autofill-panel") || /requiredInput/i.test(el.className)) continue;
+      const q = fieldQuestion(el);
+      if (!isRequired(el, q)) continue;
+      const v = el.getAttribute("role") === "combobox" ? comboValue(el) : el.value;
+      if (!v) out.push({ el, q: q.replace(/\s*\*\s*$/, "").slice(0, 90) });
+    }
+    return out;
+  }
+  function isFilled(u) {
+    const els = (u.els && u.els.length ? u.els : [u.el]).filter((e) => e && e.isConnected);
+    if (!els.length) return false;
+    const el = els[0];
+    if (u.sub === "radio" || u.sub === "checks") return els.some((x) => x.checked);
+    if (u.sub === "buttons") return els.some((x) => x.getAttribute("aria-pressed") === "true" || x.getAttribute("aria-checked") === "true" || /\b(selected|active|checked)\b/i.test(x.className));
+    if (el.type === "checkbox") return el.checked;
+    if (el.type === "file") return !!(el.files && el.files.length);
+    if (el.tagName === "SELECT") { const t = (el.selectedOptions[0] && el.selectedOptions[0].text) || ""; return !!el.value && !/^(select|choose|please|--)/i.test(t.trim()); }
+    if (u.sub === "combo" || el.getAttribute("role") === "combobox") return !!comboValue(el);
+    return !!String(el.value || "").trim();
+  }
+  function focusEl(el) {
+    if (!el || !el.isConnected) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    try { el.focus({ preventScroll: true }); } catch (e) {}
+    const t = el.type === "radio" || el.type === "checkbox" || el.type === "file" ? container([el]) : el.closest("[class*=control]") || el;
+    const prev = t.style.boxShadow; t.style.boxShadow = "0 0 0 4px rgba(22,19,15,.35)"; setTimeout(() => (t.style.boxShadow = prev), 1200);
+  }
+  let lastNext = null;
+  function nextField() {
+    const targets = PANEL
+      ? PANEL.report.unfilled.filter((u) => !isFilled(u)).sort((a, b) => b.required - a.required).map((u) => (u.els && u.els[0]) || u.el)
+      : requiredEmpty().map((x) => x.el);
+    const live = targets.filter((e) => e && e.isConnected);
+    if (!live.length) return false;
+    const el = live[(live.indexOf(lastNext) + 1) % live.length];
+    lastNext = el; focusEl(el);
+    return true;
+  }
+
+  // ---------- on-page panel ----------
+  // Theme follows the page, not the OS: ATS pages are almost always light, and dark glass over white reads as a black slab.
+  const pageIsDark = () => {
+    for (const el of [document.body, document.documentElement]) {
+      if (!el) continue;
+      const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
+      if (m && (m[3] === undefined || +m[3] > 0.5)) return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2] < 128;
+    }
+    return false;
+  };
+  // Sit above reCAPTCHA's bottom-right badge when the page has one.
+  const bottomOffset = () => { const b = document.querySelector(".grecaptcha-badge"); return b && b.getBoundingClientRect().width > 0 && getComputedStyle(b).visibility !== "hidden" ? 90 : 16; };
+  // Saved theme ("auto" | "light" | "dark"), shared with the popup and the on-page button.
+  let THEME = "auto";
+  const isDark = () => THEME === "dark" || (THEME === "auto" && pageIsDark());
+  const applyTheme = () => { for (const x of [PANEL, LAUNCHER]) if (x && x.wrap) x.wrap.classList.toggle("dark", isDark()); if (LAUNCHER) LAUNCHER.syncTheme(); };
+  try {
+    chrome.storage.local.get({ theme: "auto" }).then((o) => { THEME = o.theme; applyTheme(); }, () => {});
+    chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.theme) { THEME = c.theme.newValue || "auto"; applyTheme(); } });
+  } catch (e) {}
+  // Keep an injected node on the page: React/Remix hydration on some ATS pages removes foreign nodes under <html>.
+  const keepAttached = (node, alive) => {
+    let t = null;
+    const mo = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; if (!alive()) return mo.disconnect(); if (!node.isConnected) document.documentElement.appendChild(node); }, 50); });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+    return mo;
+  };
+  // UI font (Geist, OFL): loaded from bytes so pages can't read extension files and font-src CSP doesn't apply.
+  const loadFont = () => window.__jaFont || (window.__jaFont = chrome.runtime.sendMessage({ type: "font" }).then((r) => {
+    if (!r || !r.b64 || [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Autofill Sans")) return;
+    const b = atob(r.b64); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    const ff = new FontFace("Autofill Sans", u.buffer, { weight: "100 900" });
+    return ff.load().then(() => document.fonts.add(ff));
+  }).catch(() => {}));
+  let PANEL = null;
+  const h = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const outlineTarget = (el) => (el.type === "radio" || el.type === "checkbox" || el.type === "file" ? container([el]) : el.closest("[class*=control]") || el);
+  function closePanel() {
+    if (!PANEL) return;
+    document.removeEventListener("input", PANEL.onEdit, true); document.removeEventListener("change", PANEL.onEdit, true); document.removeEventListener("click", PANEL.onEdit, true);
+    document.querySelectorAll("[data-job-autofill=unfilled]").forEach((e) => { e.style.outline = ""; e.removeAttribute("data-job-autofill"); });
+    if (PANEL.keep) PANEL.keep.disconnect();
+    PANEL.host.remove(); PANEL = null;
+  }
+  const UI_CSS = `
+      :host{all:initial}
+      .wrap{--glass:rgba(250,248,243,.82);--glass2:rgba(255,255,255,.4);--glass3:rgba(255,255,255,.7);--edge:rgba(255,255,255,.75);--sheen:rgba(255,255,255,.5);--ink:#16130f;--ink2:#3f3c37;--ink3:#57524b;--rule:rgba(22,19,15,.12);--bad:#8a3514;--btn:#16130f;--btnfg:#f6f3ec;
+        --shadow:0 0 0 1px rgba(22,19,15,.08),0 1px 0 0 rgba(255,255,255,.6) inset,0 18px 48px -8px rgba(22,19,15,.28),0 4px 12px rgba(22,19,15,.08);
+        --blur:blur(32px) saturate(1.9);
+        --sans:"Autofill Sans","Allo",-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace;--ease:cubic-bezier(.22,1,.36,1)}
+      .wrap.dark{--glass:rgba(22,20,18,.82);--glass2:rgba(255,255,255,.06);--glass3:rgba(255,255,255,.12);--edge:rgba(255,255,255,.16);--sheen:rgba(255,255,255,.09);--ink:#f6f2ea;--ink2:#e0dace;--ink3:#cbc4b8;--rule:rgba(255,255,255,.12);--bad:#f4b08e;--btn:#f4f0e8;--btnfg:#16130f;
+        --shadow:0 0 0 1px rgba(0,0,0,.35),0 1px 0 0 rgba(255,255,255,.1) inset,0 18px 48px -8px rgba(0,0,0,.55)}
+      .p,.pill{position:fixed;right:16px;bottom:var(--ja-bottom,16px);z-index:2147483647;font:450 13.5px/1.45 var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased;
+        background:linear-gradient(150deg,var(--sheen),transparent 38%,transparent 70%,color-mix(in srgb,var(--sheen) 40%,transparent)),var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--edge);box-shadow:var(--shadow),inset 0 0 0 .5px var(--sheen)}
+      .p{width:348px;max-height:min(72vh,640px);display:flex;flex-direction:column;border-radius:18px;overflow:hidden;animation:in .4s var(--ease)}
+      @keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}}
+      .hd{display:flex;align-items:center;gap:8px;padding:13px 12px 9px 16px}.hd b{flex:1;font-size:18px;font-weight:720;letter-spacing:-.035em}
+      .tag{font:600 11px/1 var(--sans);text-transform:uppercase;letter-spacing:.09em;color:var(--ink2);background:var(--glass2);box-shadow:0 0 0 1px var(--rule);border-radius:999px;padding:5px 9px}
+      .ib{border:0;background:none;color:var(--ink3);font:500 17px/1 var(--sans);cursor:pointer;padding:4px 7px;border-radius:8px;transition:background .2s var(--ease)}.ib:hover{background:var(--glass2);color:var(--ink)}
+      .bar{height:4px;margin:0 16px;background:var(--rule);border-radius:999px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ink);border-radius:999px;transition:width .5s var(--ease)}
+      .cnt{padding:8px 16px 4px;color:var(--ink2)}.cnt b{color:var(--ink);font-weight:650}.cnt .n{font-variant-numeric:tabular-nums}.cnt .r{color:var(--bad);font-weight:650}
+      .res{display:flex;align-items:center;gap:8px;padding:6px 16px 12px;border-bottom:1px solid var(--rule)}
+      .res span{font:600 11px/1 var(--sans);text-transform:uppercase;letter-spacing:.09em;color:var(--ink2)}
+      .res select{flex:1;min-width:0;font:600 13px var(--sans);letter-spacing:-.01em;color:var(--ink);background:var(--glass2);border:0;box-shadow:0 0 0 1px var(--rule);border-radius:10px;padding:7px 8px;cursor:pointer}
+      .res select option{color:#16130f;background:#fff}
+      .msg{padding:8px 16px 0;color:var(--ink3);font-size:12px}.msg:empty{display:none}.msg.bad{color:var(--bad)}
+      .body{overflow:auto;padding:2px 0 6px}
+      .st,details summary{display:flex;align-items:center;gap:8px;padding:13px 16px 5px;font:600 11px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink2)}
+      details summary{cursor:pointer;list-style:none}details summary::-webkit-details-marker{display:none}details summary::before{content:"▸";font-size:10px;transition:transform .2s var(--ease)}details[open] summary::before{transform:rotate(90deg)}
+      ul{list-style:none;margin:0;padding:0}
+      li{display:flex;gap:9px;align-items:flex-start;padding:6px 16px;cursor:pointer;transition:background .15s var(--ease)}li:hover{background:var(--glass2)}
+      li .d{flex:none;width:12px;text-align:center;color:var(--bad);font:700 13px/1.45 var(--sans)}
+      li .q{flex:1;min-width:0;font-weight:550;letter-spacing:-.01em}li .w{display:block;font-weight:430;font-size:12px;letter-spacing:0;color:var(--ink3)}
+      li.done .d{color:var(--ink3)}li.done .q{color:var(--ink3);text-decoration:line-through;text-decoration-color:var(--rule)}
+      details li{cursor:default}details li:hover{background:none}details li .d{color:var(--ink3)}
+      .chk{margin:8px 16px 2px;padding:11px 12px;border-radius:12px;background:var(--glass2);box-shadow:0 0 0 1px var(--rule)}.chk:empty{display:none}
+      .chk .ok,.chk .bad{font-weight:700;letter-spacing:-.02em}.chk .ok{color:var(--ink)}.chk .bad{color:var(--bad)}.chk li{padding:4px 0}.chk li:hover{background:none}
+      .act{display:flex;gap:6px;padding:10px 12px 10px;border-top:1px solid var(--rule)}
+      .act button{flex:1;font:600 12.5px/1.2 var(--sans);letter-spacing:-.01em;padding:9px 6px;border-radius:11px;border:0;background:var(--glass2);color:var(--ink);box-shadow:0 0 0 1px var(--rule);cursor:pointer;transition:transform .2s var(--ease),background .2s var(--ease)}
+      .act button:hover{background:var(--glass3);transform:translateY(-1px)}.act button:active{transform:none}
+      .act .pri{background:var(--btn);color:var(--btnfg);box-shadow:none}.act .pri:hover{background:var(--btn);opacity:.9}
+      .ft{padding:0 16px 11px;font-size:11.5px;color:var(--ink3)}.ft .n{font-variant-numeric:tabular-nums}
+      .pill{display:none;align-items:stretch;padding:0;border-radius:12px;cursor:pointer;font-weight:620;letter-spacing:-.01em;overflow:hidden;color:var(--ink)}
+      .pill span{padding:10px 12px 10px 14px}.pill .pc{padding:10px 14px 10px 12px;border-left:1px solid var(--rule);font:600 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;display:flex;align-items:center}
+      .min .p{display:none}.min .pill{display:flex}
+      button:focus-visible,select:focus-visible,li:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+      @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+      @media (prefers-reduced-transparency:reduce){.p,.pill{background:var(--glass3);-webkit-backdrop-filter:none;backdrop-filter:none}}
+      .p.launch{top:12px;bottom:auto;width:340px;padding-bottom:4px}
+      .lb{padding:2px 14px 10px;overflow:auto}
+      .ver{font:500 11px var(--mono);color:var(--ink3)}
+      .seg{display:flex;padding:2px;border-radius:9px;background:var(--glass2);box-shadow:0 0 0 1px var(--rule)}
+      .seg button{border:0;background:none;padding:4px 8px;font:600 11px/1 var(--sans);color:var(--ink3);border-radius:7px;cursor:pointer}
+      .seg button:hover{color:var(--ink)}.seg button[aria-pressed=true]{background:var(--glass3);color:var(--ink);box-shadow:0 0 0 1px var(--rule)}
+      .card{background:var(--glass2);border-radius:12px;box-shadow:0 0 0 1px var(--rule);padding:10px 12px;margin:2px 0 4px}
+      .card .t{font-weight:650;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card .m{color:var(--ink3);font-size:12.5px}.card .m b{color:var(--ink2)}
+      .lab{display:block;font:600 11px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink2);margin:12px 0 6px}
+      .row{display:flex;gap:6px}.row select{flex:1;min-width:0;font:600 13px var(--sans);color:var(--ink);background:var(--glass2);border:0;box-shadow:0 0 0 1px var(--rule);border-radius:10px;padding:7px 8px;cursor:pointer}
+      .row select option{color:#16130f;background:#fff}
+      .btn{font:600 13px/1 var(--sans);letter-spacing:-.01em;cursor:pointer;border-radius:10px;border:0;box-shadow:0 0 0 1px var(--rule);background:var(--glass2);color:var(--ink);padding:8px 12px;transition:background .2s var(--ease)}.btn:hover{background:var(--glass3)}
+      .go{display:flex;width:100%;margin-top:10px;padding:0;border:0;border-radius:11px;background:var(--btn);color:var(--btnfg);cursor:pointer;overflow:hidden;font:620 13.5px/1 var(--sans);letter-spacing:-.01em}
+      .go span{flex:1;padding:12px 14px;text-align:left}.go kbd{padding:12px;border-left:1px solid color-mix(in srgb,var(--btnfg) 20%,transparent);font:500 12px/1 var(--mono);opacity:.65}
+      .go:disabled{opacity:.6;cursor:default}
+      .sw{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12.5px;color:var(--ink2);cursor:pointer}.sw input{accent-color:var(--ink);margin:0}
+      .lf{margin-top:10px;padding-top:9px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--ink3)}.lf kbd{font:500 11px var(--mono);border-radius:5px;box-shadow:0 0 0 1px var(--rule);padding:1px 5px}
+      .lbar{height:4px;background:var(--rule);border-radius:999px;overflow:hidden;margin:8px 0}.lbar i{display:block;height:100%;background:var(--ink);border-radius:999px}
+      .card ul{list-style:none;margin:4px 0 0;padding:0}.card li{padding:2px 0;cursor:default}.card li:hover{background:none}
+      .dr{display:inline-flex;gap:6px;margin-top:5px;flex-wrap:wrap}
+      .dr button{font:600 11.5px/1 var(--sans);border:0;border-radius:8px;padding:5px 9px;cursor:pointer;background:var(--glass3);color:var(--ink);box-shadow:0 0 0 1px var(--rule)}
+      .dr button.ins{background:var(--btn);color:var(--btnfg);box-shadow:none}
+      .draft{display:block;margin-top:5px;padding:7px 9px;border-radius:9px;background:var(--glass2);box-shadow:0 0 0 1px var(--rule);font-size:12px;line-height:1.45;color:var(--ink2);white-space:pre-wrap;max-height:120px;overflow:auto;cursor:text}
+      .st .sp{flex:1}.st button{font:600 11px/1 var(--sans);letter-spacing:.02em;text-transform:none;border:0;border-radius:7px;padding:4px 8px;cursor:pointer;background:var(--glass3);color:var(--ink);box-shadow:0 0 0 1px var(--rule)}
+      `;
+  function renderPanel(report) {
+    closePanel();
+    loadFont();
+    const pill = document.getElementById("job-autofill-pill"); if (pill) pill.remove();
+    const host = document.createElement("div"); host.id = "job-autofill-panel";
+    const sh = host.attachShadow({ mode: "open" });
+    const variants = (CFG && CFG.profile.resume.variants) || {};
+    const vLabel = (v) => (variants[v] && variants[v].label) || v;
+    const order = report.unfilled.map((u, i) => i).sort((a, b) => report.unfilled[b].required - report.unfilled[a].required);
+    sh.innerHTML = `<style>${UI_CSS}</style>
+      <div class="wrap${isDark() ? " dark" : ""}">
+      <div class="p" role="dialog" aria-label="Job Autofill">
+        <div class="hd"><b>Autofill.</b><span class="tag">${h(report.ats)}</span><button class="ib th" title="Theme: auto" aria-label="Switch theme">◐</button><button class="ib mn" title="Minimize" aria-label="Minimize">–</button><button class="ib x" title="Close" aria-label="Close">×</button></div>
+        <div class="bar"><i style="width:0"></i></div>
+        <div class="cnt" aria-live="polite"></div>
+        <div class="res"><span>Resume</span><select aria-label="Resume variant">${Object.keys(variants).map((v) => `<option value="${h(v)}"${v === report.variant ? " selected" : ""}>${h(vLabel(v))}</option>`).join("")}</select></div>
+        <div class="msg" aria-live="polite">${h("Picked by " + (/manual/.test(report.reason) ? "you" : /posting/.test(report.reason) ? "the posting's wording" : /title/.test(report.reason) ? "the job title" : "default") + ". Change it above if it's wrong.")}</div>
+        <div class="body">
+          ${report.unfilled.length ? `<div class="st">Needs you<span class="sp"></span>${report.unfilled.some(draftable) ? `<button class="dall" title="Ask Claude to draft every open text answer">Draft all</button>` : ""}</div><ul class="need">${order.map((i) => `<li tabindex="0" data-i="${i}"><span class="d">${report.unfilled[i].required ? "*" : "•"}</span><span class="q">${h(report.unfilled[i].q.replace(/\s*\*\s*$/, "").slice(0, 90))}<span class="w">${h(report.unfilled[i].why)}</span>${draftable(report.unfilled[i]) ? `<span class="dslot" data-k="${i}"><span class="dr"><button class="dq" data-k="${i}">Draft with Claude</button></span></span>` : ""}</span></li>`).join("")}</ul>` : ""}
+          ${report.review.length ? `<div class="st">Check these (site prefilled)</div><ul class="rev">${report.review.map((r, i) => `<li tabindex="0" data-r="${i}"><span class="d" style="color:var(--mut)">?</span><span class="q">${h(r.q.slice(0, 70))}<span class="w">${h(r.value)}</span></span></li>`).join("")}</ul>` : ""}
+          <div class="chk" aria-live="polite"></div>
+          ${report.filled.length ? `<details><summary>Filled (${report.filled.length})</summary><ul>${report.filled.map((f) => `<li><span class="d">✓</span><span class="q">${h(f.q.slice(0, 70))}<span class="w">${h(f.value)}</span></span></li>`).join("")}</ul></details>` : ""}
+        </div>
+        <div class="act"><button class="pri nx" title="Alt+Shift+N">Next field</button><button class="vf" title="Re-read every filled value and list required fields still empty">Final check</button><button class="un" title="Restore the values from before this fill">Undo</button></div>
+        <div class="ft"><span class="n">${report.ms} ms</span> · Autofill never submits. Review, then submit yourself.</div>
+      </div>
+      <button class="pill" aria-label="Open Job Autofill"><span>Autofill</span><b class="pc"></b></button>
+      </div>`;
+    const $ = (s) => sh.querySelector(s);
+    const wrap = $(".wrap"), msg = $(".msg");
+    const say = (t, bad) => { msg.textContent = t; msg.classList.toggle("bad", !!bad); };
+    const refresh = () => {
+      let doneN = 0, reqLeft = 0;
+      report.unfilled.forEach((u, i) => {
+        const ok = isFilled(u); if (ok) doneN++; else if (u.required) reqLeft++;
+        const li = sh.querySelector(`li[data-i="${i}"]`); if (li) { li.classList.toggle("done", ok); li.querySelector(".d").textContent = ok ? "✓" : u.required ? "*" : "•"; }
+        const t = u.el && u.el.isConnected ? outlineTarget(u.el) : null;
+        if (t) { if (ok) { t.style.outline = ""; t.removeAttribute("data-job-autofill"); } else { t.style.outline = "2px solid #b4532a"; t.style.outlineOffset = "2px"; t.setAttribute("data-job-autofill", "unfilled"); } }
+      });
+      const total = report.filled.length + report.unfilled.length, done = report.filled.length + doneN, left = report.unfilled.length - doneN;
+      $(".bar i").style.width = (total ? Math.round((100 * done) / total) : 100) + "%";
+      $(".cnt").innerHTML = left ? `<b class="n">${done}/${total}</b> done · ${left} left${reqLeft ? ` · <span class="r">${reqLeft} required</span>` : ""}` : `<b>All ${total} done.</b> Run “Final check”.`;
+      $(".pc").textContent = left ? `${left} left` : "✓"; $(".pc").style.color = reqLeft ? "var(--bad)" : "var(--ok)";
+      try { chrome.runtime.sendMessage({ type: "progress", done, total, left: report.unfilled.filter((u) => !isFilled(u)).map((u) => u.q.slice(0, 60)) }); } catch (e) {}
+    };
+    let tm = null;
+    const onEdit = (e) => { if (e.composedPath && e.composedPath().includes(host)) return; clearTimeout(tm); tm = setTimeout(refresh, 150); };
+    document.addEventListener("input", onEdit, true); document.addEventListener("change", onEdit, true); document.addEventListener("click", onEdit, true);
+    PANEL = { host, report, onEdit, refresh };
+    PANEL.wrap = wrap;
+    DRAFTS.clear(); clearTimeout(draftTimer);
+    PANEL.renderDrafts = () => sh.querySelectorAll(".dslot").forEach((slot) => {
+      const i = +slot.dataset.k, d = DRAFTS.get(i);
+      if (!d) slot.innerHTML = `<span class="dr"><button class="dq" data-k="${i}">Draft with Claude</button></span>`;
+      else if (d.status === "sending") slot.innerHTML = `<span class="w">Sending to Claude…</span>`;
+      else if (d.status === "queued") slot.innerHTML = `<span class="w">Queued. In Claude Code, say “draft my autofill answers”.</span>`;
+      else if (d.status === "offline") slot.innerHTML = `<span class="w" style="color:var(--bad)">Claude bridge isn't running (${h(d.note)}). Open Claude Code, then retry.</span><span class="dr"><button class="dq" data-k="${i}">Retry</button></span>`;
+      else if (d.status === "ready") slot.innerHTML = `<span class="draft" tabindex="0">${h(d.text)}</span><span class="dr"><button class="ins" data-k="${i}">Insert</button><button class="dq" data-k="${i}">Redo</button><button class="dis" data-k="${i}">Dismiss</button></span>${d.note ? `<span class="w">${h(d.note)}</span>` : ""}`;
+      else if (d.status === "needs_you") slot.innerHTML = `<span class="w">Claude needs you for this one: ${h(d.note || "no facts on file")}</span>`;
+      else if (d.status === "inserted") slot.innerHTML = `<span class="w">Draft inserted. Read it over before you submit.</span>`;
+    });
+    PANEL.keep = keepAttached(host, () => PANEL && PANEL.host === host);
+    const pick = (li) => {
+      if (li.dataset.i != null) { const u = report.unfilled[+li.dataset.i]; focusEl((u.els && u.els[0]) || u.el); }
+      else if (li.dataset.r != null) focusEl(report.review[+li.dataset.r].el);
+      else if (li.dataset.e != null) focusEl(PANEL.empties[+li.dataset.e].el);
+    };
+    sh.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-k], .dall");
+      if (b) { e.stopPropagation(); const i = +b.dataset.k;
+        if (b.classList.contains("dall")) requestDrafts(report.unfilled.map((u, k) => k).filter((k) => draftable(report.unfilled[k]) && !isFilled(report.unfilled[k]) && !["queued", "ready", "inserted"].includes((DRAFTS.get(k) || {}).status)));
+        else if (b.classList.contains("dq")) requestDrafts([i]);
+        else if (b.classList.contains("ins")) insertDraft(i);
+        else if (b.classList.contains("dis")) { DRAFTS.delete(i); PANEL.renderDrafts(); }
+        return; }
+      if (e.target.closest(".draft")) return;
+      const li = e.target.closest("li[data-i],li[data-r],li[data-e]"); if (li) pick(li); });
+    sh.addEventListener("keydown", (e) => { if (e.target.closest && e.target.closest("button, .draft")) return; const li = e.target.closest && e.target.closest("li[data-i],li[data-r],li[data-e]"); if (li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pick(li); } });
+    $(".x").onclick = closePanel;
+    const thBtn = $(".th"), thIcon = { auto: "◐", light: "☀", dark: "☾" };
+    const showTh = () => { thBtn.textContent = thIcon[THEME] || "◐"; thBtn.title = "Theme: " + THEME + " (click to change)"; };
+    showTh();
+    thBtn.onclick = () => { THEME = { auto: "light", light: "dark", dark: "auto" }[THEME] || "auto"; showTh(); applyTheme(); try { chrome.storage.local.set({ theme: THEME }); } catch (e) {} };
+    $(".mn").onclick = () => { wrap.classList.add("min"); $(".pill").focus(); };
+    $(".pill").onclick = () => { wrap.classList.remove("min"); refresh(); };
+    $(".nx").onclick = () => { if (!nextField()) say("Nothing left to fill. Run “Final check”."); };
+    $(".un").onclick = () => { const n = undo(); say(n ? `Restored ${n} field${n > 1 ? "s" : ""}. Dropdown widgets and the resume stay as they are.` : "Nothing to undo."); refresh(); };
+    $(".vf").onclick = () => {
+      const v = verify(); const empties = requiredEmpty();
+      for (const u of report.unfilled) { const el = (u.els && u.els[0]) || u.el; if (u.required && !isFilled(u) && !empties.some((x) => x.el === el)) empties.push({ el, q: u.q.replace(/\s*\*\s*$/, "") }); }
+      PANEL.empties = empties; const ok = !v.mismatches.length && !empties.length;
+      const box = $(".chk");
+      if (ok && !v.page_errors.length) box.innerHTML = `<span class="ok">Ready.</span> ${v.checked} filled values still in place, no required field empty. Submit when you're happy with it.`;
+      else box.innerHTML = `<span class="bad">Fix these first.</span><ul>${v.mismatches.map((m) => `<li><span class="d">!</span><span class="q">${h(m.q)}<span class="w">${h(m.why || `expected “${m.expected}”, now “${m.now}”`)}</span></span></li>`).join("")}${empties.map((x, i) => `<li tabindex="0" data-e="${i}"><span class="d">*</span><span class="q">${h(x.q)}<span class="w">required, empty</span></span></li>`).join("")}${v.page_errors.map((t) => `<li><span class="d">!</span><span class="q">${h(t)}<span class="w">page error</span></span></li>`).join("")}</ul>`;
+      box.scrollIntoView({ block: "nearest" });
+    };
+    $(".res select").onchange = async (e) => {
+      const v = e.target.value; say("Attaching " + vLabel(v) + "…");
+      const r = await reattach(v);
+      if (r.error) { say(r.error, true); e.target.value = report.variant; return; }
+      report.variant = v; say(`Attached ${vLabel(v)}. ${report.ats === "lever" ? "Lever may re-parse it; " : ""}Run “Final check” before you submit.`);
+    };
+    host.style.setProperty("--ja-bottom", bottomOffset() + "px");
+    document.documentElement.appendChild(host);
+    refresh();
+  }
+
+  // ---------- drafts (local MCP bridge: Claude drafts, you insert) ----------
+  const DRAFTS = new Map(); // unfilled index -> { id, status, text, note }
+  let draftTimer = null;
+  const draftable = (u) => {
+    const el = (u.els && u.els[0]) || u.el;
+    if (!el || /cover letter|multi-select/.test(u.why) || ["radio", "checks", "buttons", "select", "combo"].includes(u.sub)) return false;
+    return el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|)$/.test(el.type || ""));
+  };
+  const limitOf = (q, el) => {
+    const w = norm(q).match(/(\d{2,4})\s*words?/), c = norm(q).match(/(\d{3,5})\s*char/);
+    return { words: w ? +w[1] : null, chars: el && el.maxLength > 0 ? el.maxLength : c ? +c[1] : null };
+  };
+  async function requestDrafts(idx) {
+    const r = PANEL && PANEL.report; if (!r) return;
+    const items = idx.map((i) => { const u = r.unfilled[i], el = (u.els && u.els[0]) || u.el;
+      return { key: String(i), question: u.q.replace(/\s*\*\s*$/, ""), required: u.required, field: el.tagName === "TEXTAREA" ? "long text" : "short text", limit: limitOf(u.q, el) }; });
+    const context = { job_title: r.title, page_title: document.title, site: location.hostname, url: location.href.split("#")[0], ats: r.ats, resume_variant: r.variant, posting_excerpt: textOf(document.body).replace(/\s+/g, " ").slice(0, 6000) };
+    idx.forEach((i) => DRAFTS.set(i, { status: "sending" })); PANEL.renderDrafts();
+    let res; try { res = await chrome.runtime.sendMessage({ type: "draft-request", items, context }); } catch (e) { res = { error: String(e) }; }
+    if (!res || res.error) { idx.forEach((i) => DRAFTS.set(i, { status: "offline", note: (res && res.error) || "bridge offline" })); PANEL.renderDrafts(); return; }
+    res.ids.forEach((id, k) => DRAFTS.set(idx[k], { id, status: "queued" }));
+    PANEL.renderDrafts(); pollDrafts();
+  }
+  function pollDrafts() {
+    clearTimeout(draftTimer);
+    const waiting = [...DRAFTS.entries()].filter(([, d]) => d.status === "queued");
+    if (!waiting.length || !PANEL) return;
+    draftTimer = setTimeout(async () => {
+      let res; try { res = await chrome.runtime.sendMessage({ type: "draft-poll", ids: waiting.map(([, d]) => d.id) }); } catch (e) {}
+      if (res && res.items) for (const it of res.items) { const e = waiting.find(([, d]) => d.id === it.id); if (e && it.status !== "queued") DRAFTS.set(e[0], { id: it.id, status: it.status, text: it.text, note: it.note }); }
+      if (PANEL) PANEL.renderDrafts();
+      pollDrafts();
+    }, 3000);
+  }
+  async function insertDraft(i) {
+    const d = DRAFTS.get(i), u = PANEL && PANEL.report.unfilled[i]; if (!d || !d.text || !u) return;
+    const el = (u.els && u.els[0]) || u.el; if (!el || !el.isConnected) return;
+    snap({}, [el]);
+    if (await fillText(el, { text: d.text })) { DRAFTS.set(i, { ...d, status: "inserted" }); try { chrome.runtime.sendMessage({ type: "draft-ack", id: d.id, status: "inserted" }); } catch (e) {} }
+    PANEL.renderDrafts(); PANEL.refresh();
+  }
+
+  // ---------- launcher (toolbar icon): a glass card on the page itself ----------
+  let LAUNCHER = null;
+  function closeLauncher() {
+    if (!LAUNCHER) return;
+    document.removeEventListener("mousedown", LAUNCHER.out, true); document.removeEventListener("keydown", LAUNCHER.esc, true);
+    LAUNCHER.host.remove(); LAUNCHER = null;
+  }
+  async function toggleLauncher() {
+    if (LAUNCHER) return closeLauncher();
+    loadFont();
+    const { profile, fieldmap: fm, routing } = await config();
+    const variants = profile.resume.variants, vLabel = (v) => (variants[v] && variants[v].label) || v;
+    let det = null;
+    if (hasForm()) { const ats = detectAts(fm), title = jobTitle(fm, ats); det = { ats, title, ...route(routing, title, textOf(document.body)) }; }
+    else { try { det = await chrome.runtime.sendMessage({ type: "launcher-detect" }); } catch (e) {} if (det && det.error) det = null; }
+    const why = (r) => /manual/.test(r || "") ? "you" : /posting/.test(r || "") ? "the posting's wording" : /title/.test(r || "") ? "the job title" : "default";
+    const atsName = (a) => a === "generic" ? "Form" : a[0].toUpperCase() + a.slice(1);
+    const { showPill } = await chrome.storage.local.get({ showPill: true }).catch(() => ({ showPill: true }));
+    let prog = "";
+    if (PANEL) {
+      const r = PANEL.report, left = r.unfilled.filter((u) => !isFilled(u)), total = r.filled.length + r.unfilled.length, done = total - left.length;
+      prog = `<div class="card"><div><b>${done}/${total}</b> done · ${h(vLabel(r.variant))}</div><div class="lbar"><i style="width:${total ? Math.round(100 * done / total) : 100}%"></i></div>${left.length ? `<div class="m">Still needs you:</div><ul>${left.slice(0, 5).map((u) => `<li>${h(u.q.replace(/\s*\*\s*$/, "").slice(0, 60))}</li>`).join("")}${left.length > 5 ? `<li class="m">+${left.length - 5} more</li>` : ""}</ul>` : `<div class="m">All filled. Run “Final check” in the panel.</div>`}</div>`;
+    }
+    const host = document.createElement("div"); host.id = "job-autofill-launcher";
+    const sh = host.attachShadow({ mode: "open" });
+    sh.innerHTML = `<style>${UI_CSS}</style><div class="wrap${isDark() ? " dark" : ""}"><div class="p launch" role="dialog" aria-label="Job Autofill">
+      <div class="hd"><b>Autofill.</b><div class="seg" role="group" aria-label="Theme"><button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div><span class="ver">v${h(VERSION)}</span><button class="ib x" title="Close" aria-label="Close">×</button></div>
+      <div class="lb">
+        <div class="card">${det && det.variant ? `<div class="t" title="${h(det.title)}">${h(det.title || document.title)}</div><div class="m">${h(atsName(det.ats))} · <b>${h(vLabel(det.variant))}</b></div><div class="m" style="font-size:11.5px">Picked by ${h(why(det.reason))}</div>` : `<div class="m">No application form found on this page yet. Fill still tries the generic rules.</div>`}</div>
+        <span class="lab">Resume</span>
+        <div class="row"><select class="v" aria-label="Resume variant"><option value="auto">Auto${det && det.variant ? " → " + h(vLabel(det.variant)) : ""}</option>${Object.keys(variants).map((v) => `<option value="${h(v)}">${h(vLabel(v))}</option>`).join("")}</select><button class="btn pv" title="Open this resume PDF">Preview</button></div>
+        <button class="go"><span>${PANEL ? "Fill again" : "Fill this page"}</span><kbd>⌥⇧F</kbd></button>
+        ${prog}
+        <label class="sw"><input type="checkbox" class="pill-t"${showPill ? " checked" : ""}> Show the Autofill button on job forms</label>
+        <div class="lf"><kbd>⌥⇧F</kbd> fill · <kbd>⌥⇧N</kbd> next field · never submits</div>
+      </div></div></div>`;
+    const $ = (q) => sh.querySelector(q);
+    const syncTheme = () => sh.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === THEME)));
+    sh.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => { THEME = b.dataset.t; try { chrome.storage.local.set({ theme: THEME }); } catch (e) {} applyTheme(); }));
+    $(".x").onclick = closeLauncher;
+    $(".pill-t").onchange = (e) => { try { chrome.storage.local.set({ showPill: e.target.checked }); } catch (er) {} };
+    $(".pv").onclick = () => { const v = $(".v").value === "auto" ? (det && det.variant) || profile.resume.default : $(".v").value; chrome.runtime.sendMessage({ type: "open-resume", variant: v }).catch(() => {}); };
+    $(".go").onclick = async () => {
+      const go = $(".go"); go.disabled = true; go.firstChild.textContent = "Filling…";
+      const variant = $(".v").value;
+      try { if (hasForm()) await guarded({ variant }); else await chrome.runtime.sendMessage({ type: "launcher-fill", variant }); } catch (e) {}
+      closeLauncher();
+    };
+    const out = (e) => { if (!e.composedPath().includes(host)) closeLauncher(); };
+    const esc = (e) => { if (e.key === "Escape") closeLauncher(); };
+    document.addEventListener("mousedown", out, true); document.addEventListener("keydown", esc, true);
+    LAUNCHER = { host, wrap: $(".wrap"), out, esc, syncTheme };
+    syncTheme();
+    keepAttached(host, () => LAUNCHER && LAUNCHER.host === host);
+    document.documentElement.appendChild(host);
+    $(".go").focus({ preventScroll: true });
+  }
+
+  const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  function monthYear(v) {
+    const t = norm(v); const y = (t.match(/\b(19|20)\d{2}\b/) || [])[0]; if (!y) return null;
+    const mi = MONTHS.findIndex((m) => t.includes(m)); if (mi >= 0) return `${mi + 1}/${y}`;
+    const n = t.match(/^(\d{1,2})[\/\-.](\d{1,2}[\/\-.])?(19|20)\d{2}$/) || t.match(/^(19|20)\d{2}-(\d{2})/);
+    if (!n) return null; return t.startsWith(y) ? `${+t.slice(5, 7)}/${y}` : `${+n[1]}/${y}`;
+  }
+  const sameMonthYear = (a, b) => { const x = monthYear(String(a)), y = monthYear(String(b)); return !!x && x === y; };
+
+  // Re-read everything the last fill set, plus any required field that is still empty. No clicks, no typing.
+  function verify() {
+    const mismatches = [];
+    for (const r of LAST) {
+      const el = r.els[0];
+      if (!el || !el.isConnected) { if (r.kind !== "file") mismatches.push({ q: r.q.slice(0, 90), why: "field re-rendered; check it" }); continue; }
+      if (el.disabled || el.getAttribute("aria-disabled") === "true" || (el.closest("[aria-disabled=true], [disabled]") && r.kind !== "file")) continue; // e.g. end date after "Still Student"
+      let cur = "", ok = true;
+      if (r.kind === "file") { cur = (el.files && el.files[0] && el.files[0].name) || ""; ok = !!cur || rx(esc(r.expect)).test(textOf(container([el]))); }
+      else if (r.kind === "check") { cur = el.checked; ok = el.checked === r.expect; }
+      else if (r.sub === "radio" || r.sub === "checks") { ok = r.els.some((x) => x.checked); cur = ok ? "selected" : "none"; }
+      else if (r.sub === "select") { cur = el.selectedOptions[0] ? el.selectedOptions[0].text : ""; ok = norm(cur) === norm(r.expect); }
+      else if (r.sub === "combo") { cur = comboValue(el); ok = !!cur && (!r.expect || norm(cur).includes(norm(r.expect)) || norm(r.expect).includes(norm(cur))); }
+      else if (r.sub === "buttons") { ok = true; cur = "clicked"; }
+      else { cur = el.value; ok = !!cur && (norm(cur) === norm(r.expect) || norm(cur).replace(/\D/g, "") === norm(r.expect).replace(/\D/g, "") || (el.getAttribute("aria-autocomplete") === "list" || el.id === "location-input")); }
+      if (!ok && sameMonthYear(r.expect, cur)) ok = true; // date pickers reformat "May 2028" as 05/01/2028
+      if (!ok && r.sub === "combo" && !cur) { const ph = el.closest("[class*=control]") || el.parentElement; if (ph && /placeholder/i.test(ph.innerHTML) && !visible(el)) continue; }
+      if (!ok) mismatches.push({ q: r.q.slice(0, 90), expected: String(r.expect).slice(0, 40), now: String(cur).slice(0, 40) });
+    }
+    const empty = requiredEmpty().map((x) => x.q);
+    const errors = [...document.querySelectorAll("[class*=error i]:not(:empty), [role=alert]:not(:empty)")].filter(visible).map((e) => textOf(e).slice(0, 80)).filter(Boolean).slice(0, 8);
+    return { checked: LAST.length, mismatches, required_empty: empty, page_errors: errors, ok: !mismatches.length && !empty.length };
+  }
+
+  function hasForm() { return document.querySelectorAll("input:not([type=hidden]), select, textarea").length >= 3; }
+
+  async function guarded(opts) {
+    if (running) return running;
+    running = run(opts).finally(() => setTimeout(() => (running = null), 0));
+    return running;
+  }
+
+  // ---------- triggers ----------
+  chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
+    if (!msg) return false;
+    if (msg.type === "launcher") { if (window === top) { toggleLauncher().catch((e) => console.warn("[job-autofill]", e)); sendResponse({ ok: true }); } return false; }
+    if (msg.type === "next") { if (PANEL || hasForm()) { const ok = nextField(); if (ok) sendResponse({ ok }); } return false; }
+    if (!hasForm()) return false;
+    if (msg.type === "fill") { guarded(msg).then(sendResponse, (e) => sendResponse({ error: String(e) })); return true; }
+    if (msg.type === "detect") {
+      config().then(({ fieldmap: fm, routing }) => {
+        const ats = detectAts(fm); const title = jobTitle(fm, ats);
+        sendResponse({ ats, title, ...route(routing, title, textOf(document.body)), frame: window === top ? "top" : "iframe" });
+      }, (e) => sendResponse({ error: String(e) }));
+      return true;
+    }
+    return false;
+  });
+
+  // Page trigger (Claude via ardia / Claude in Chrome): the page posts {__jobAutofill:"run"} and listens for the result.
+  // On known ATS hosts stub.js owns the listener and loads this engine on demand; elsewhere the engine listens itself.
+  function onPageMessage(e) {
+    const d = e.data;
+    if (!d || typeof d !== "object" || !d.__jobAutofill) return;
+    if (e.source !== window && e.source !== window.parent) return;
+    const reply = (payload) => (e.source || window).postMessage({ __jobAutofill: d.__jobAutofill === "ping" ? "pong" : "result", id: d.id, ...payload }, "*");
+    if (d.__jobAutofill === "ping") return reply({ version: VERSION, hasForm: hasForm(), frame: window === top ? "top" : "iframe" });
+    if (d.__jobAutofill === "verify") return reply({ verify: verify() });
+    if (d.__jobAutofill === "run") {
+      if (!hasForm()) { if (window === top) relayToFrames(d, reply); return; }
+      guarded({ variant: d.variant, title: d.title, text: d.text }).then((r) => reply({ report: r }), (err) => reply({ error: String(err) + ' ' + (err && err.stack || '').slice(0, 400) }));
+    }
+  }
+  window.__jobAutofill = { run: guarded, verify, handlePage: onPageMessage, reattach, next: nextField, undo, launcher: toggleLauncher, version: VERSION };
+  if (!window.__jobAutofillStub) window.addEventListener("message", onPageMessage);
+  // Top page without a form (e.g. a company careers page embedding a Greenhouse iframe): forward to child frames.
+  function relayToFrames(d, reply) {
+    const frames = [...document.querySelectorAll("iframe")];
+    if (!frames.length) return reply({ error: "no form found on this page" });
+    const onMsg = (ev) => { if (ev.data && ev.data.__jobAutofill === "result" && ev.data.id === d.id) { window.removeEventListener("message", onMsg); reply(ev.data); } };
+    window.addEventListener("message", onMsg);
+    frames.forEach((f) => { try { f.contentWindow.postMessage(d, "*"); } catch (e) {} });
+  }
+})();
