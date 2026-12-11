@@ -74,9 +74,11 @@
     const b = pill.shadowRoot.querySelector(".b"); if (b) b.classList.toggle("dark", THEME === "dark" || (THEME === "auto" && pageIsDark()));
   });
   // On-page button: one click fills the form. Hidden on login pages, tiny iframes, and once the panel is up.
-  let pill = null, shown = false;
+  let pill = null, shown = false, dismissed = false, ON = false;
+  // The panel hides this button while it is open and shows it again when closed.
+  window.__jobAutofillPill = { show: () => { if (ON) showPill(); }, hide: () => { if (pill) { const p = pill; pill = null; p.remove(); } } };
   function showPill() {
-    if (shown || pill || document.getElementById("job-autofill-panel") || innerWidth < 360 || innerHeight < 300 || isLogin() || !hasForm()) return;
+    if (pill || dismissed || document.getElementById("job-autofill-panel") || innerWidth < 360 || innerHeight < 300 || isLogin() || !hasForm()) return;
     shown = true;
     pill = document.createElement("div"); pill.id = "job-autofill-pill";
     const sh = pill.attachShadow({ mode: "open" });
@@ -95,12 +97,12 @@
       button:focus-visible{outline:2px solid var(--ink);outline-offset:-4px;border-radius:9px}
       @media (prefers-reduced-motion:reduce){.b{animation:none}}
       @media (prefers-reduced-transparency:reduce){.b{background:var(--glass);-webkit-backdrop-filter:none;backdrop-filter:none}}</style>
-      <div class="b${THEME === "dark" || (THEME === "auto" && pageIsDark()) ? " dark" : ""}"><button class="go" title="Fill this application"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v9M4 7.5 8 11.5l4-4M3 14h10"/></svg><span class="t">Autofill</span></button><span class="k">⌥⇧F</span><button class="x" title="Hide on this page" aria-label="Hide autofill button">×</button></div>`;
-    sh.querySelector(".x").onclick = () => { pill.remove(); pill = null; };
+      <div class="b${THEME === "dark" || (THEME === "auto" && pageIsDark()) ? " dark" : ""}"><button class="go" title="Fill this form (⌥⇧F)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v9M4 7.5 8 11.5l4-4M3 14h10"/></svg><span class="t">Fill form</span></button><span class="k">⌥⇧F</span><button class="x" title="Hide on this page" aria-label="Hide the Fill form button">×</button></div>`;
+    sh.querySelector(".x").onclick = () => { dismissed = true; pill.remove(); pill = null; };
     const node = pill; keepAttached(node, () => pill === node && !document.getElementById("job-autofill-panel"));
     sh.querySelector(".go").onclick = async () => {
       const go = sh.querySelector(".go"); go.querySelector(".t").textContent = "Filling…"; go.disabled = true;
-      try { await (await engine()).run({ variant: "auto" }); } catch (err) { go.querySelector(".t").textContent = "Failed: open the popup"; console.warn("[job-autofill]", err); return; }
+      try { await (await engine()).run({ variant: "auto" }); } catch (err) { go.querySelector(".t").textContent = "Fill failed. Click the toolbar icon."; console.warn("[job-autofill]", err); return; }
       if (pill) { pill.remove(); pill = null; }
     };
     pill.style.setProperty("--ja-bottom", bottomOffset() + "px");
@@ -110,6 +112,7 @@
   chrome.storage.local.get({ showPill: true, pillEverywhere: true, theme: "auto" }).then(({ showPill: on, pillEverywhere, theme }) => {
     THEME = theme;
     if (!on || (!KNOWN && !pillEverywhere)) return;
+    ON = true;
     showPill();
     if (shown) return;
     // Single-page apps (Workday, Ashby) render the form late: watch for it, throttled, for up to 60 s.

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Job Autofill (local)",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Fills standing answers and attaches the right resume variant on ATS application forms. Local only; never submits.",
   "permissions": [
     "activeTab",
@@ -119,7 +119,7 @@
         "default": "Alt+Shift+F",
         "mac": "Alt+Shift+F"
       },
-      "description": "Autofill this application form"
+      "description": "Fill the form on this page"
     },
     "next": {
       "suggested_key": {

@@ -609,7 +609,11 @@
     return n;
   }
   async function reattach(variant) {
-    if (!FILE_EL || !FILE_EL.isConnected) return { error: "The resume field changed on the page. Remove the current file there, then fill again." };
+    if (!FILE_EL || !FILE_EL.isConnected) {
+      // Sites like Greenhouse swap the upload field for a file chip. If an empty upload field is back, a full fill attaches the new variant.
+      if (![...document.querySelectorAll("input[type=file]")].some((i) => !(i.files && i.files.length))) return { error: "Remove the current resume on the page, then pick again." };
+      await guarded({ variant }); return { ok: true, rerun: true };
+    }
     const file = await chrome.runtime.sendMessage({ type: "file", which: "resume", variant });
     if (!file || file.error) return { error: file ? file.error : "file missing" };
     if (!(await attachFile(FILE_EL, file))) return { error: "attach failed" };
@@ -695,12 +699,13 @@
   let PANEL = null;
   const h = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const outlineTarget = (el) => (el.type === "radio" || el.type === "checkbox" || el.type === "file" ? container([el]) : el.closest("[class*=control]") || el);
-  function closePanel() {
+  function closePanel(restorePill) {
     if (!PANEL) return;
     document.removeEventListener("input", PANEL.onEdit, true); document.removeEventListener("change", PANEL.onEdit, true); document.removeEventListener("click", PANEL.onEdit, true);
     document.querySelectorAll("[data-job-autofill=unfilled]").forEach((e) => { e.style.outline = ""; e.removeAttribute("data-job-autofill"); });
     if (PANEL.keep) PANEL.keep.disconnect();
     PANEL.host.remove(); PANEL = null;
+    if (restorePill === true && window.__jobAutofillPill) window.__jobAutofillPill.show();
   }
   const UI_CSS = `
       :host{all:initial}
@@ -736,7 +741,7 @@
       .chk{margin:8px 16px 2px;padding:11px 12px;border-radius:12px;background:var(--glass2);box-shadow:0 0 0 1px var(--rule)}.chk:empty{display:none}
       .chk .ok,.chk .bad{font-weight:700;letter-spacing:-.02em}.chk .ok{color:var(--ink)}.chk .bad{color:var(--bad)}.chk li{padding:4px 0}.chk li:hover{background:none}
       .act{display:flex;gap:6px;padding:10px 12px 10px;border-top:1px solid var(--rule)}
-      .act button{flex:1;font:600 12.5px/1.2 var(--sans);letter-spacing:-.01em;padding:9px 6px;border-radius:11px;border:0;background:var(--glass2);color:var(--ink);box-shadow:0 0 0 1px var(--rule);cursor:pointer;transition:transform .2s var(--ease),background .2s var(--ease)}
+      .act button{flex:1 1 auto;white-space:nowrap;font:600 12.5px/1.2 var(--sans);letter-spacing:-.01em;padding:9px 8px;border-radius:11px;border:0;background:var(--glass2);color:var(--ink);box-shadow:0 0 0 1px var(--rule);cursor:pointer;transition:transform .2s var(--ease),background .2s var(--ease)}
       .act button:hover{background:var(--glass3);transform:translateY(-1px)}.act button:active{transform:none}
       .act .pri{background:var(--btn);color:var(--btnfg);box-shadow:none}.act .pri:hover{background:var(--btn);opacity:.9}
       .ft{padding:0 16px 11px;font-size:11.5px;color:var(--ink3)}.ft .n{font-variant-numeric:tabular-nums}
@@ -774,7 +779,7 @@
   function renderPanel(report) {
     closePanel();
     loadFont();
-    const pill = document.getElementById("job-autofill-pill"); if (pill) pill.remove();
+    if (window.__jobAutofillPill) window.__jobAutofillPill.hide(); else { const pill = document.getElementById("job-autofill-pill"); if (pill) pill.remove(); }
     const host = document.createElement("div"); host.id = "job-autofill-panel";
     const sh = host.attachShadow({ mode: "open" });
     const variants = (CFG && CFG.profile.resume.variants) || {};
@@ -794,7 +799,7 @@
           <div class="chk" aria-live="polite"></div>
           ${report.filled.length ? `<details><summary>Filled (${report.filled.length})</summary><ul>${report.filled.map((f) => `<li><span class="d">✓</span><span class="q">${h(f.q.slice(0, 70))}<span class="w">${h(f.value)}</span></span></li>`).join("")}</ul></details>` : ""}
         </div>
-        <div class="act"><button class="pri nx" title="Alt+Shift+N">Next field</button><button class="vf" title="Re-read every filled value and list required fields still empty">Final check</button><button class="un" title="Restore the values from before this fill">Undo</button></div>
+        <div class="act"><button class="pri nx" title="Alt+Shift+N">Next field</button><button class="fa" title="Fill the form again (⌥⇧F): refills empty fields and re-attaches a removed resume">Fill again</button><button class="vf" title="Re-read every filled field and list required fields still empty">Check fields</button><button class="un" title="Put every field back the way it was before the last fill">Undo</button></div>
         <div class="ft"><span class="n">${report.ms} ms</span> · Autofill never submits. Review, then submit yourself.</div>
       </div>
       <button class="pill" aria-label="Open Job Autofill"><span>Autofill</span><b class="pc"></b></button>
@@ -812,7 +817,7 @@
       });
       const total = report.filled.length + report.unfilled.length, done = report.filled.length + doneN, left = report.unfilled.length - doneN;
       $(".bar i").style.width = (total ? Math.round((100 * done) / total) : 100) + "%";
-      $(".cnt").innerHTML = left ? `<b class="n">${done}/${total}</b> done · ${left} left${reqLeft ? ` · <span class="r">${reqLeft} required</span>` : ""}` : `<b>All ${total} done.</b> Run “Final check”.`;
+      $(".cnt").innerHTML = left ? `<b class="n">${done}/${total}</b> done · ${left} left${reqLeft ? ` · <span class="r">${reqLeft} required</span>` : ""}` : `<b>All ${total} done.</b> Run “Check fields”.`;
       $(".pc").textContent = left ? `${left} left` : "✓"; $(".pc").style.color = reqLeft ? "var(--bad)" : "var(--ok)";
       try { chrome.runtime.sendMessage({ type: "progress", done, total, left: report.unfilled.filter((u) => !isFilled(u)).map((u) => u.q.slice(0, 60)) }); } catch (e) {}
     };
@@ -849,21 +854,22 @@
       if (e.target.closest(".draft")) return;
       const li = e.target.closest("li[data-i],li[data-r],li[data-e]"); if (li) pick(li); });
     sh.addEventListener("keydown", (e) => { if (e.target.closest && e.target.closest("button, .draft")) return; const li = e.target.closest && e.target.closest("li[data-i],li[data-r],li[data-e]"); if (li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pick(li); } });
-    $(".x").onclick = closePanel;
+    $(".x").onclick = () => closePanel(true);
     const thBtn = $(".th"), thIcon = { auto: "◐", light: "☀", dark: "☾" };
     const showTh = () => { thBtn.textContent = thIcon[THEME] || "◐"; thBtn.title = "Theme: " + THEME + " (click to change)"; };
     showTh();
     thBtn.onclick = () => { THEME = { auto: "light", light: "dark", dark: "auto" }[THEME] || "auto"; showTh(); applyTheme(); try { chrome.storage.local.set({ theme: THEME }); } catch (e) {} };
     $(".mn").onclick = () => { wrap.classList.add("min"); $(".pill").focus(); };
     $(".pill").onclick = () => { wrap.classList.remove("min"); refresh(); };
-    $(".nx").onclick = () => { if (!nextField()) say("Nothing left to fill. Run “Final check”."); };
+    $(".fa").onclick = async () => { const b = $(".fa"); b.disabled = true; b.textContent = "Filling…"; try { await guarded({ variant: report.variant }); } catch (e) { say("Fill failed: " + e, true); b.disabled = false; b.textContent = "Fill again"; } };
+    $(".nx").onclick = () => { if (!nextField()) say("No empty fields left. Run “Check fields”."); };
     $(".un").onclick = () => { const n = undo(); say(n ? `Restored ${n} field${n > 1 ? "s" : ""}. Dropdown widgets and the resume stay as they are.` : "Nothing to undo."); refresh(); };
     $(".vf").onclick = () => {
       const v = verify(); const empties = requiredEmpty();
       for (const u of report.unfilled) { const el = (u.els && u.els[0]) || u.el; if (u.required && !isFilled(u) && !empties.some((x) => x.el === el)) empties.push({ el, q: u.q.replace(/\s*\*\s*$/, "") }); }
       PANEL.empties = empties; const ok = !v.mismatches.length && !empties.length;
       const box = $(".chk");
-      if (ok && !v.page_errors.length) box.innerHTML = `<span class="ok">Ready.</span> ${v.checked} filled values still in place, no required field empty. Submit when you're happy with it.`;
+      if (ok && !v.page_errors.length) box.innerHTML = `<span class="ok">Ready.</span> ${v.checked} filled fields unchanged, no required field empty. Submit when you're happy with it.`;
       else box.innerHTML = `<span class="bad">Fix these first.</span><ul>${v.mismatches.map((m) => `<li><span class="d">!</span><span class="q">${h(m.q)}<span class="w">${h(m.why || `expected “${m.expected}”, now “${m.now}”`)}</span></span></li>`).join("")}${empties.map((x, i) => `<li tabindex="0" data-e="${i}"><span class="d">*</span><span class="q">${h(x.q)}<span class="w">required, empty</span></span></li>`).join("")}${v.page_errors.map((t) => `<li><span class="d">!</span><span class="q">${h(t)}<span class="w">page error</span></span></li>`).join("")}</ul>`;
       box.scrollIntoView({ block: "nearest" });
     };
@@ -871,7 +877,7 @@
       const v = e.target.value; say("Attaching " + vLabel(v) + "…");
       const r = await reattach(v);
       if (r.error) { say(r.error, true); e.target.value = report.variant; return; }
-      report.variant = v; say(`Attached ${vLabel(v)}. ${report.ats === "lever" ? "Lever may re-parse it; " : ""}Run “Final check” before you submit.`);
+      report.variant = v; say(`Attached ${vLabel(v)}. ${report.ats === "lever" ? "Lever may re-parse it; " : ""}Run “Check fields” before you submit.`);
     };
     host.style.setProperty("--ja-bottom", bottomOffset() + "px");
     document.documentElement.appendChild(host);
@@ -941,7 +947,7 @@
     let prog = "";
     if (PANEL) {
       const r = PANEL.report, left = r.unfilled.filter((u) => !isFilled(u)), total = r.filled.length + r.unfilled.length, done = total - left.length;
-      prog = `<div class="card"><div><b>${done}/${total}</b> done · ${h(vLabel(r.variant))}</div><div class="lbar"><i style="width:${total ? Math.round(100 * done / total) : 100}%"></i></div>${left.length ? `<div class="m">Still needs you:</div><ul>${left.slice(0, 5).map((u) => `<li>${h(u.q.replace(/\s*\*\s*$/, "").slice(0, 60))}</li>`).join("")}${left.length > 5 ? `<li class="m">+${left.length - 5} more</li>` : ""}</ul>` : `<div class="m">All filled. Run “Final check” in the panel.</div>`}</div>`;
+      prog = `<div class="card"><div><b>${done}/${total}</b> done · ${h(vLabel(r.variant))}</div><div class="lbar"><i style="width:${total ? Math.round(100 * done / total) : 100}%"></i></div>${left.length ? `<div class="m">Still needs you:</div><ul>${left.slice(0, 5).map((u) => `<li>${h(u.q.replace(/\s*\*\s*$/, "").slice(0, 60))}</li>`).join("")}${left.length > 5 ? `<li class="m">+${left.length - 5} more</li>` : ""}</ul>` : `<div class="m">All filled. Run “Check fields” in the panel.</div>`}</div>`;
     }
     const host = document.createElement("div"); host.id = "job-autofill-launcher";
     const sh = host.attachShadow({ mode: "open" });
@@ -951,11 +957,11 @@
         <div class="card">${det && det.variant ? `<div class="t" title="${h(det.title)}">${h(det.title || document.title)}</div><div class="m">${h(atsName(det.ats))} · <b>${h(vLabel(det.variant))}</b></div><div class="m" style="font-size:11.5px">Picked by ${h(why(det.reason))}</div>` : `<div class="m">No application form found on this page yet. Fill still tries the generic rules.</div>`}</div>
         <span class="lab">Resume</span>
         <div class="row"><select class="v" aria-label="Resume variant"><option value="auto">Auto${det && det.variant ? " → " + h(vLabel(det.variant)) : ""}</option>${Object.keys(variants).map((v) => `<option value="${h(v)}">${h(vLabel(v))}</option>`).join("")}</select><button class="btn pv" title="Open this resume PDF">Preview</button></div>
-        <button class="go"><span>${PANEL ? "Fill again" : "Fill this page"}</span><kbd>⌥⇧F</kbd></button>
+        <button class="go"><span>${PANEL ? "Fill form again" : "Fill form"}</span><kbd>⌥⇧F</kbd></button>
         ${prog}
-        <label class="sw"><input type="checkbox" class="pill-t"${showPill ? " checked" : ""}> Show the Autofill button on job forms</label>
+        <label class="sw"><input type="checkbox" class="pill-t"${showPill ? " checked" : ""}> Show the Fill form button on job forms</label>
         <label class="sw"><input type="checkbox" class="pill-e"${pillEverywhere ? " checked" : ""}> Also on company career sites</label>
-        <div class="lf"><kbd>⌥⇧F</kbd> fill · <kbd>⌥⇧N</kbd> next field · never submits</div>
+        <div class="lf"><kbd>⌥⇧F</kbd> fill form · <kbd>⌥⇧N</kbd> next field · never submits</div>
       </div></div></div>`;
     const $ = (q) => sh.querySelector(q);
     const syncTheme = () => sh.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === THEME)));

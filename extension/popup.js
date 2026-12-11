@@ -53,7 +53,7 @@ const why = (r) => /manual/.test(r || "") ? "you picked it" : /posting/.test(r |
   $("go").onclick = async () => {
     $("go").disabled = true; $("go").firstChild.textContent = "Filling…";
     const r = await chrome.runtime.sendMessage({ type: "popup-fill", tabId: tab.id, variant: $("v").value }).catch((e) => ({ error: String(e) }));
-    $("go").disabled = false; $("go").firstChild.textContent = "Fill again";
+    $("go").disabled = false; $("go").firstChild.textContent = "Fill form again";
     if (!r) { $("out").hidden = false; $("out").textContent = "No form found in this tab."; return; }
     if (r.error) { $("out").hidden = false; $("out").textContent = "Error: " + r.error; return; }
     showReport(r);

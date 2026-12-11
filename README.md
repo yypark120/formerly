@@ -8,7 +8,7 @@ It works on Greenhouse, Lever, Ashby, Workday, iCIMS, SuccessFactors, Taleo, Sma
 
 - Fills the answers you give the same way on every form: name, contact details, address, education, work authorization, start date, EEO questions and similar fields. Values come from `profile.json`. Label-matching rules handle text inputs, selects, radio groups, checkboxes and the React dropdowns most ATS sites use.
 - Attaches the resume variant that fits the role. Rules in `routing.json` match the job title first, then verbs in the posting. You can override the choice before filling or switch it afterwards.
-- Opens a panel on the page that lists the fields still needing you, required ones first. Items turn green as you fill them, and clicking one scrolls to its field. The panel also has **Next field** (⌥⇧N), **Undo**, and **Final check**, which reads every filled value back from the page and lists required fields that are still empty.
+- Opens a panel on the page that lists the fields still needing you, required ones first. Items turn green as you fill them, and clicking one scrolls to its field. The panel also has **Next field** (⌥⇧N); **Fill again**, which refills empty fields and re-attaches a removed resume; **Check fields**, which reads every filled field back from the page and lists required fields that are still empty; and **Undo**.
 - Fills matching essay prompts from essays you've approved in the profile's `answer_bank`, when the answer fits the length limit. Prompts about conflict, failure, mistakes or criticism never get a stock answer.
 - Optionally, drafts the remaining open questions with Claude. The bridge in `bridge/` is a small MCP server. When you click **Draft with Claude** on an open question, the question and posting text go to the bridge. Claude Code reads them, drafts from your own evidence file, and the draft appears in the panel. Nothing is inserted until you click **Insert**.
 
@@ -25,9 +25,9 @@ After you edit the profile, the rules or the PDFs, click the reload icon on the 
 
 ## Use
 
-- **On a job application**, click the **Autofill** button at the bottom right, or press **⌥⇧F**. The button appears by itself on the ATS hosts in the manifest (Greenhouse, Lever, Ashby, Workday, iCIMS and others) once the form has at least three fields. On other HTTPS sites it appears only when the URL or title mentions jobs, careers or applying and the form has an email field plus a resume upload or application wording. Login pages never get it. Turn off the second case with **Also on company career sites** in the launcher.
-- **Where the button doesn't appear**, click the toolbar icon. It opens a launcher on the page that shows the detected job, the resume it picked, a **Fill this page** button and the theme switch (Auto · Light · Dark).
-- **After a fill**, work through **Needs you** in the panel, run **Final check**, then submit the form yourself.
+- **On a job application**, click the **Fill form** button at the bottom right, or press **⌥⇧F**. The button appears by itself on the ATS hosts in the manifest (Greenhouse, Lever, Ashby, Workday, iCIMS and others) once the form has at least three fields. On other HTTPS sites it appears only when the URL or title mentions jobs, careers or applying and the form has an email field plus a resume upload or application wording. Login pages never get it. Turn off the second case with **Also on company career sites** in the launcher.
+- **Where the button doesn't appear**, click the toolbar icon. It opens a launcher on the page that shows the detected job, the resume it picked, a **Fill form** button and the theme switch (Auto · Light · Dark).
+- **After a fill**, work through **Needs you** in the panel, run **Check fields**, then submit the form yourself. Closing the panel brings the **Fill form** button back.
 - **To change the shortcuts**, go to `chrome://extensions/shortcuts`.
 
 ## Drafting with Claude (optional)
