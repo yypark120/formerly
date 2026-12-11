@@ -463,6 +463,95 @@
       "resume": "input[type=file][data-automation-id=file-upload-input-ref], input[type=file]",
       "title": "[data-automation-id=jobPostingHeader], h2, h1",
       "multi_step": true
+    },
+    "smartrecruiters": {
+      "hosts": "smartrecruiters\\.com",
+      "selectors": {},
+      "resume": "input[type=file][name*=resume i], input[type=file][id*=resume i], input[type=file]",
+      "title": "h1.job-title, [data-test=job-title], h1"
+    },
+    "workable": {
+      "hosts": "workable\\.com",
+      "selectors": {},
+      "resume": "input[type=file][name=resume], input[type=file][data-ui=resume], input[type=file]",
+      "title": "[data-ui=job-title], h1, h2"
+    },
+    "bamboohr": {
+      "hosts": "bamboohr\\.com",
+      "selectors": {},
+      "resume": "input[type=file][name*=resume i], input[type=file]",
+      "title": "h2, h1"
+    },
+    "jobvite": {
+      "hosts": "jobvite\\.com",
+      "selectors": {},
+      "resume": "input[type=file]",
+      "title": ".jv-header, h2.jv-header, h1, h2"
+    },
+    "breezy": {
+      "hosts": "breezy\\.hr",
+      "selectors": {},
+      "resume": "input[type=file][name*=resume i], input[type=file]",
+      "title": ".position h1, h1"
+    },
+    "jazzhr": {
+      "hosts": "applytojob\\.com",
+      "selectors": {},
+      "resume": "input[type=file][name*=resume i], input[type=file]",
+      "title": "#job-title, h1, h2"
+    },
+    "icims": {
+      "hosts": "icims\\.com",
+      "selectors": {},
+      "resume": "input[type=file]",
+      "title": ".iCIMS_Header, h1",
+      "multi_step": true
+    },
+    "taleo": {
+      "hosts": "taleo\\.net",
+      "selectors": {},
+      "resume": "input[type=file]",
+      "title": "h1, .titlepage",
+      "multi_step": true
+    },
+    "successfactors": {
+      "hosts": "successfactors\\.(com|eu)",
+      "selectors": {},
+      "resume": "input[type=file]",
+      "title": "h1, [data-careersite-propertyid=title]",
+      "multi_step": true
+    },
+    "oracle": {
+      "hosts": "oraclecloud\\.com",
+      "selectors": {},
+      "resume": "input[type=file]",
+      "title": "h1, .job-details__title",
+      "multi_step": true
+    },
+    "eightfold": {
+      "hosts": "eightfold\\.ai",
+      "selectors": {},
+      "resume": "input[type=file]",
+      "title": "h1, .position-title"
+    },
+    "paylocity": {
+      "hosts": "paylocity\\.com",
+      "selectors": {},
+      "resume": "input[type=file]",
+      "title": "h1, .job-title"
+    },
+    "dayforce": {
+      "hosts": "dayforcehcm\\.com",
+      "selectors": {},
+      "resume": "input[type=file]",
+      "title": "h1",
+      "multi_step": true
+    },
+    "handshake": {
+      "hosts": "joinhandshake\\.com",
+      "selectors": {},
+      "resume": "input[type=file]",
+      "title": "h1"
     }
   }
 }

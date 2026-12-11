@@ -89,6 +89,24 @@
       "3rd Year"
     ]
   },
+  "experience": [
+    {
+      "_note": "Work history for forms with repeating 'Add experience' sections (Workday and others), newest first. Dates: month name or number, four-digit year. Set current: true and leave end empty for a job you still hold.",
+      "title": "Data Analyst Intern",
+      "company": "Example Corp",
+      "location": "Springfield, IL",
+      "start": {
+        "month": "June",
+        "year": "2026"
+      },
+      "end": {
+        "month": "August",
+        "year": "2026"
+      },
+      "current": false,
+      "description": "One or two lines on what you did and the result."
+    }
+  ],
   "answers": {
     "work_authorized": {
       "text": "Yes",

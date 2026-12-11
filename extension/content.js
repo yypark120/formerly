@@ -14,6 +14,11 @@
   let FILE_EL = null; // the resume input the last fill attached to
   let ATTACHED = null; // resume variant this extension last attached on this page
   let PENDING = null; // { variant, mo } while a switch waits for the user to remove the current file
+  const TK = () => window.__jaTrack || null; // helpers from track.js
+  let LEARNED = null; // answers the user saved on earlier applications
+  let APP = null; // this application: { key, url, host, company, companyKey, title, ats, variant }
+  let STEP = 1, STEP_SIG = "", LAST_RUN_END = 0, WATCHING = false;
+  const WHY_CO = /\bwhy\b.{0,40}\b(us|company|join|work (at|for|here)|interested in (this|our))\b/;
   let handled = new WeakSet(); // fields this run has dealt with; reset every run so emptied fields get refilled
 
   // ---------- small utils ----------
@@ -75,6 +80,10 @@
 
   // ---------- resume routing (WHICH_RESUME.md) ----------
   function route(routing, title, text) {
+    // Resumes uploaded in the Profile tab (the library) are matched by their own text and keywords.
+    const vars = (CFG && CFG.profile && CFG.profile.resume && CFG.profile.resume.variants) || {};
+    const lib = Object.entries(vars).filter(([, v]) => v.lib);
+    if (lib.length) return libraryRoute(lib, title, text);
     const t = norm(title);
     const hits = routing.title_rules.filter((r) => rx(r.re).test(t)).map((r) => r.variant);
     const fams = [...new Set(hits)];
@@ -88,7 +97,27 @@
     const best = pool.slice().sort((a, b) => scores[b] - scores[a] || routing.tie_order.indexOf(a) - routing.tie_order.indexOf(b))[0];
     if (fams.length > 1) return { variant: best, reason: `title spans ${fams.join("+")}; posting verbs ${JSON.stringify(scores)} → ${best}` };
     if (scores[best] >= 3) return { variant: best, reason: `title unmatched; posting verbs ${JSON.stringify(scores)} → ${best}` };
-    return { variant: routing.default, reason: `no family signal → default ${routing.default}` };
+    const r = CFG && CFG.profile && CFG.profile.resume, def = r && r.userDefault ? r.default : routing.default;
+    return { variant: def, reason: `no clear match → your default resume (${(r && r.variants && r.variants[def] && r.variants[def].label) || def})` };
+  }
+
+  function libraryRoute(lib, title, text) {
+    if (lib.length === 1) return { variant: lib[0][0], reason: "your only uploaded resume" };
+    const T = TK(), t = norm(title), body = norm(text).slice(0, 40000);
+    // The posting's role family (from roles.json) favors resumes tagged with the same family.
+    const pf = T ? T.families(CFG.roles, title, text).slice(0, 3) : [];
+    const scored = lib.map(([id, v]) => {
+      const kws = String(v.keywords || "").split(",").map((k) => norm(k)).filter(Boolean);
+      const kt = kws.filter((k) => t.includes(k)), kb = kws.filter((k) => body.includes(k));
+      const f = T ? T.fit(v.terms, title, text) : { score: 0, shared: [] };
+      const tagged = new Set([...(v.fams || []), ...(T ? T.families(CFG.roles, v.label || "", "").filter((x) => x.title).map((x) => x.id) : [])]);
+      const fam = pf.findIndex((p) => tagged.has(p.id));
+      const famBonus = fam < 0 ? 0 : [30, 15, 8][fam];
+      return { id, label: v.label || id, kt, fam: fam < 0 ? null : pf[fam].label, score: kt.length * 1000 + kb.length * 5 + famBonus + f.score, shared: f.shared };
+    }).sort((a, b) => b.score - a.score);
+    const b = scored[0];
+    if (!b.score) { const d = CFG.profile.resume.default || b.id; return { variant: d, reason: `no clear match → your default resume (${(CFG.profile.resume.variants[d] || {}).label || d})` }; }
+    return { variant: b.id, reason: b.kt.length ? `title matches your keyword “${b.kt[0]}” → ${b.label}` : b.fam ? `${b.fam} role → ${b.label}` : `posting fits ${b.label} best (${b.shared.join(", ")})` };
   }
 
   // ---------- question text ----------
@@ -471,6 +500,7 @@
     const t0 = performance.now();
     handled = new WeakSet();
     const { profile, fieldmap: fm, routing } = await config();
+    if (!LEARNED) { try { LEARNED = (await chrome.runtime.sendMessage({ type: "learned-get" })) || []; } catch (e) { LEARNED = []; } }
     const ats = detectAts(fm);
     const atsCfg = fm.ats[ats] || {};
     const company = companyHints();
@@ -478,14 +508,14 @@
     const routed = opts.variant && opts.variant !== "auto"
       ? { variant: opts.variant, reason: "manual override" }
       : route(routing, title, opts.text ? opts.text : textOf(document.body));
-    const report = { version: VERSION, ats, title, routed_from: opts.text ? "posting text from Claude" : "page text", variant: routed.variant, reason: routed.reason, filled: [], unfilled: [], skipped: [], review: [], cover_letters: [], ms: 0, frame: window === top ? "top" : "iframe" };
+    const report = { version: VERSION, ats, title, routed_from: opts.text ? "posting text provided" : "page text", variant: routed.variant, reason: routed.reason, filled: [], unfilled: [], skipped: [], review: [], cover_letters: [], ms: 0, frame: window === top ? "top" : "iframe" };
     // Shared hook with the cover-letter skill: never filled here; marked for the skill.
     const coverField = (el, type, label) => {
       el.setAttribute("data-autofill-cover-letter", "pending");
       report.cover_letters.push({ type, label: String(label).slice(0, 120), selector: el.id ? "#" + CSS.escape(el.id) : '[data-autofill-cover-letter="pending"]', required: isRequired(el, label) });
     };
     const done = (f, q, value) => report.filled.push({ q: q.slice(0, 90), value: value == null ? "" : String(value).slice(0, 60) });
-    const miss = (f, q, why, el) => report.unfilled.push({ q: q.slice(0, 120), why, required: !!(el && isRequired(el, q)), el, els: f && f.els ? f.els : el ? [el] : [], sub: f && f.sub });
+    const miss = (f, q, why, el) => report.unfilled.push({ q: q.slice(0, 120), why, required: !!(el && isRequired(el, q)), el, els: f && f.els ? f.els : el ? [el] : [], sub: f && f.sub, kind: f && f.kind, labels: f && f.labels });
 
     // 1) files first: parsers (Lever) overwrite fields, so we fill text after.
     const files = discover(document).filter((f) => f.kind === "file");
@@ -513,6 +543,7 @@
 
     LAST = [];
     UNDO.clear();
+    try { await fillRepeaters(profile, report, done); } catch (e) { TRACE.push("repeaters: " + e); }
     let lastChoice = "";
     // 2) two passes so dependent questions (e.g. race after Hispanic) get filled
     for (let pass = 0; pass < 3; pass++) {
@@ -531,7 +562,7 @@
         else rawQ = fieldQuestion(el);
         rawQ = rawQ.trim();
         if (/cover\s*letter|letter of (interest|intent|motivation)|motivation(al)? letter/i.test(rawQ) && f.kind === "text") { coverField(el, "text", rawQ); miss(f, rawQ, "manual (cover letter)", el); continue; }
-        const m = matchRule(fm, profile, rawQ, f.kind, el, ats, company);
+        let m = matchRule(fm, profile, rawQ, f.kind, el, ats, company);
         if (m && m.skip) { report.skipped.push({ q: rawQ.slice(0, 90) }); continue; }
         const isEssay = f.kind === "text" && (el.tagName === "TEXTAREA" || norm(rawQ).length > 60);
         if (isEssay && (!m || !m.ans || (m.rule && !["outside", "relatives", "if_yes_followup"].includes(m.rule.id)))) {
@@ -541,6 +572,7 @@
             if (await fillText(el, { text: b.text })) { done(f, rawQ, `answer bank: ${b.id}`); LAST.push({ kind: "text", els: [el], expect: b.text, q: rawQ }); continue; }
           } else if (b && b.tooLong) { miss(f, rawQ, `essay / free text (yours); bank answer too long: ${b.tooLong}`, el); continue; }
         }
+        if (!m || !m.ans) { const L = learnedFor(rawQ, f, el); if (L) m = { ans: { text: L.text, choices: [L.text], check: f.kind === "check" ? /^(checked|true|yes)$/i.test(L.text) : undefined }, rule: { id: "learned" } }; }
         if (!m || !m.ans) {
           const why = f.kind === "text" && el.tagName === "TEXTAREA" ? "essay / free text (yours)" : "no standing answer";
           if (f.kind === "check" && !isRequired(el, rawQ)) { report.skipped.push({ q: rawQ.slice(0, 90) }); continue; }
@@ -551,7 +583,7 @@
         const { ans, rule } = m;
         if (rule.id === "if_yes_followup") {
           if (!/^no\b/i.test(lastChoice || "")) { miss(f, rawQ, "follow-up to a Yes answer (yours)", el); continue; }
-        } else if (f.kind === "text" && el.tagName === "TEXTAREA" && !["outside", "relatives"].includes(rule.id)) { miss(f, rawQ, "essay / free text (yours)", el); continue; }
+        } else if (f.kind === "text" && el.tagName === "TEXTAREA" && !["outside", "relatives", "learned"].includes(rule.id)) { miss(f, rawQ, "essay / free text (yours)", el); continue; }
         let ok = false, val = "";
         snap(f, els);
         const tf = performance.now();
@@ -573,19 +605,276 @@
         const dt = performance.now() - tf; if (dt > 250) TRACE.push(`slow ${Math.round(dt)}ms ${f.sub || f.kind}: ${rawQ.slice(0, 40)}`);
         if (ok && f.kind === "choice") { lastChoice = String(val || ans.text || ""); choicesAnswered++; }
         if (ok) LAST.push({ kind: f.kind, sub: f.sub, els, expect: f.kind === "check" ? (ans.check != null ? ans.check : /^yes/i.test(ans.text || "")) : val, q: rawQ });
-        if (ok) done(f, rawQ, val); else miss(f, rawQ, `no matching option for ${rule.id || rule.answer}`, el);
+        if (ok) done(f, rawQ, rule.id === "learned" ? "saved answer: " + val : val); else miss(f, rawQ, `no matching option for ${rule.id || rule.answer}`, el);
       }
       if (!choicesAnswered) break; // nothing answered that could reveal a follow-up question
       await waitQuiet(pass === 0 ? 200 : 120, 60);
     }
 
     report.ms = Math.round(performance.now() - t0);
+    report.step = STEP;
     renderPanel(report);
+    try { recordApp(report); watchSubmit(); watchSteps(routed.variant); } catch (e) { TRACE.push("track: " + e); }
+    LAST_RUN_END = Date.now(); STEP_SIG = stepSig();
     const out = { ...report, unfilled: report.unfilled.map(({ el, els, ...r }) => r), review: report.review.map(({ el, ...r }) => r) };
     out.trace = TRACE.splice(0);
     out.summary = `filled ${report.filled.length} / unfilled ${report.unfilled.length} (${report.unfilled.filter((u) => u.required).length} required) · ${report.variant} · ${report.ms} ms`;
     try { chrome.runtime.sendMessage({ type: "report", report: out }); } catch (e) {}
     return out;
+  }
+
+  // ---------- saved answers (learned from what the user typed) ----------
+  const kindOf = (f) => (f.kind === "check" ? "check" : f.kind === "text" ? "text" : f.kind === "file" ? null : "choice");
+  const cleanQ = (q) => String(q || "").replace(/\s*\*\s*$/, "").trim();
+  function learnedFor(rawQ, f, el) {
+    const T = TK(); if (!T || !LEARNED || !LEARNED.length) return null;
+    const kind = kindOf(f); if (!kind) return null;
+    const q = cleanQ(rawQ), nq = norm(q);
+    let best = null, bs = 0;
+    for (const r of LEARNED) {
+      if (r.kind !== kind) continue;
+      const sc = r.nq === nq ? 1 : T.jaccard(r.q, q);
+      if (sc > bs) { bs = sc; best = r; }
+    }
+    if (!best || bs < 0.8) return null;
+    // Answers tied to one company ("Why Acme?") are reused only at that company.
+    if (best.company && APP && best.company !== APP.companyKey) return null;
+    if (kind === "text") {
+      const words = best.text.split(/\s+/).length;
+      const wl = nq.match(/(\d{2,4})\s*words?/); if (wl && words > +wl[1]) return null;
+      if (el.maxLength > 0 && best.text.length > el.maxLength) return null;
+    }
+    return best;
+  }
+  // What the user entered in a field, as text (for saving answers and recording a submission).
+  function valueOf(u) {
+    const els = (u.els && u.els.length ? u.els : [u.el]).filter((e) => e && e.isConnected);
+    if (!els.length) return "";
+    const el = els[0];
+    if (u.sub === "radio") { const i = els.findIndex((x) => x.checked); return i < 0 ? "" : (u.labels && u.labels[i]) || ownLabel(els[i]) || els[i].value; }
+    if (u.sub === "checks") return els.map((x, i) => (x.checked ? (u.labels && u.labels[i]) || ownLabel(x) : null)).filter(Boolean).join("; ");
+    if (u.sub === "buttons") { const b = els.find((x) => x.getAttribute("aria-pressed") === "true" || x.getAttribute("aria-checked") === "true" || /\b(selected|active|checked)\b/i.test(x.className)); return b ? textOf(b) : ""; }
+    if (u.sub === "combo") return comboValue(el) || "";
+    if (el.type === "checkbox") return el.checked ? "checked" : "";
+    if (el.type === "file") return el.files && el.files[0] ? el.files[0].name : textOf(container([el])).match(/[\w .()-]+\.(pdf|docx?)/i)?.[0] || "";
+    if (el.tagName === "SELECT") { const o = el.selectedOptions[0]; return o && el.value ? o.text.trim() : ""; }
+    return el.value || "";
+  }
+  const rememberable = (u) => { const k = kindOf(u); return !!k && !/cover letter|multi-select/.test(u.why) && u.sub !== "checks"; };
+  let remTimer = null;
+  function saveRemembered() {
+    const r = PANEL && PANEL.report; if (!r || !PANEL.remember) return;
+    const items = [];
+    r.unfilled.forEach((u, i) => {
+      if (!PANEL.remember.get(i) || !rememberable(u) || !isFilled(u)) return;
+      const text = valueOf(u); if (!text) return;
+      const q = cleanQ(u.q), nq = norm(q);
+      const coSpecific = WHY_CO.test(nq) || (APP && APP.company && text.toLowerCase().includes(APP.company.toLowerCase()));
+      items.push({ q, nq, kind: kindOf(u), text, company: coSpecific && APP ? APP.companyKey : null });
+    });
+    if (!items.length) return;
+    chrome.runtime.sendMessage({ type: "learned-save", items }).then(() => {
+      for (const it of items) { const i = LEARNED.findIndex((x) => x.nq === it.nq && x.kind === it.kind); if (i >= 0) LEARNED[i] = { ...LEARNED[i], ...it }; else LEARNED.unshift(it); }
+    }).catch(() => {});
+  }
+  const scheduleRemember = () => { clearTimeout(remTimer); remTimer = setTimeout(saveRemembered, 1500); };
+
+  // ---------- application log: start, duplicates, submission ----------
+  function recordApp(report) {
+    const T = TK(); if (!T) return;
+    const company = T.company();
+    APP = { key: T.jobKey(location.href), url: location.href.split("#")[0], host: location.hostname, company, companyKey: T.companyKey(company), title: T.clean(report.title || document.title).replace(/^job application for\s+/i, "").replace(new RegExp("\\s+(at|@|-|–|—|\\|)\\s+" + company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ".*$", "i"), "").slice(0, 160), ats: report.ats, variant: ATTACHED || report.variant };
+    chrome.runtime.sendMessage({ type: "app-start", app: APP }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "app-dupes", app: APP }).then((d) => { if (PANEL && PANEL.showDupes) PANEL.showDupes(d || []); }).catch(() => {});
+  }
+  // Questions and answers as they stand on the page right now.
+  function snapshot() {
+    const keep = handled; handled = new WeakSet();
+    const out = [];
+    try {
+      for (const f of discover(document)) {
+        const els = f.els || [f.el]; const el = els[0];
+        let q = f.sub === "radio" || f.sub === "checks" ? groupQuestion(els, f.labels) : f.sub === "buttons" ? groupQuestion(els, els.map(textOf)) : fieldQuestion(el);
+        q = cleanQ(q); const v = valueOf({ ...f, els });
+        if (q && v) out.push({ q: q.slice(0, 200), a: String(v).slice(0, 5000) });
+      }
+    } finally { handled = keep; }
+    return out;
+  }
+  const SUBMIT_RE = /^\s*(submit( (my |your )?application)?|apply( now)?|send( (my )?application)?|complete( (my )?application)?|finish( (my )?application)?|submit and apply)\s*$/i;
+  let submitWatched = false;
+  function watchSubmit() {
+    if (submitWatched) return; submitWatched = true;
+    let last = 0;
+    const fire = () => {
+      if (!APP || Date.now() - last < 3000) return; last = Date.now();
+      saveRemembered();
+      const app = { ...APP, variant: ATTACHED || APP.variant, answers: snapshot(), cover_letter: PANEL && PANEL.coverText || null };
+      chrome.runtime.sendMessage({ type: "submit-attempt", app }).catch(() => {});
+      // Single-page forms (Greenhouse, Lever, Ashby) show their confirmation in place.
+      const t0 = Date.now();
+      const tick = () => { const T = TK(); if (T && T.isSuccess()) return chrome.runtime.sendMessage({ type: "app-submitted", key: app.key, how: "confirmation on page" }).catch(() => {}); if (Date.now() - t0 < 60000) setTimeout(tick, 1000); };
+      setTimeout(tick, 1000);
+    };
+    document.addEventListener("click", (e) => {
+      if (e.composedPath().some((n) => n.id === "job-autofill-panel" || n.id === "job-autofill-launcher")) return;
+      const b = e.target.closest && e.target.closest("button, input[type=submit], [role=button], a");
+      if (!b) return;
+      const t = (b.value && b.tagName === "INPUT" ? b.value : textOf(b)) || b.getAttribute("aria-label") || "";
+      if (SUBMIT_RE.test(t)) fire();
+    }, true);
+    document.addEventListener("submit", (e) => { if (e.target && e.target.querySelector && e.target.querySelector("input, textarea, select")) fire(); }, true);
+  }
+
+  // ---------- multi-step forms (Workday and other one-page apps) ----------
+  // Field signature of the current step: ids/names/labels of visible fields.
+  function stepSig() {
+    return [...document.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea")]
+      .filter((e) => e.offsetParent && !e.closest("#job-autofill-panel"))
+      .map((e) => e.id || e.name || ownLabel(e)).filter(Boolean).slice(0, 200)
+      .concat(["exp", "edu"].filter((k) => addButton(k)).map((k) => "add:" + k)).join("|");
+  }
+  function watchSteps(variant) {
+    if (WATCHING) return; WATCHING = true;
+    let t = null;
+    const check = async () => {
+      t = null;
+      // Too soon after a run (or during one): look again shortly rather than dropping the change.
+      if (running || Date.now() - LAST_RUN_END < 1500) { t = setTimeout(check, 1000); return; }
+      const T = TK(); if (T && T.isSuccess()) return;
+      const sig = stepSig(); if (!sig || sig === STEP_SIG) return;
+      const before = new Set(STEP_SIG.split("|")), now = sig.split("|");
+      const fresh = now.filter((x) => !before.has(x));
+      // A new step either brings several new fields, or replaces the old page outright (e.g. a Workday
+      // "My Experience" step that starts with only an upload and "Add" buttons). A follow-up question that
+      // appears under an answer adds one or two fields and keeps the rest, so it does not count.
+      const kept = now.filter((x) => before.has(x)).length;
+      const replaced = before.size >= 3 && kept === 0 && fresh.length >= 1;
+      if (!replaced && (fresh.length < 3 || fresh.length < now.length / 2)) return;
+      const { autoSteps } = await chrome.storage.local.get({ autoSteps: true }).catch(() => ({ autoSteps: true }));
+      if (!autoSteps) { STEP_SIG = sig; return; }
+      await waitQuiet(1500, 500);
+      STEP++;
+      guarded({ variant: ATTACHED || variant });
+    };
+    new MutationObserver(() => { if (!t) t = setTimeout(check, 800); }).observe(document.body || document.documentElement, { childList: true, subtree: true });
+  }
+
+  // ---------- repeating sections: work experience and education ----------
+  const REP = {
+    exp: { anchor: /job title|position title|^title$|^position$|role title/, partner: /company|employer|organi[sz]ation/, add: /^\+?\s*add( another| more| a)?( work| job| professional)?( experience| position| job| employment| employer)?\s*$/i, head: /work experience|employment|work history|experience/i,
+      fields: [["current", /currently (work|employed)|i (currently )?work here|current (job|role|position|employer)|present/], ["description", /description|responsibilit|duties|summary|accomplish/], ["start", /\bfrom\b|start/], ["end", /^to\b|\bto$|end date|until|^end/], ["title", /job title|position|title|role/], ["company", /company|employer|organi[sz]ation/], ["location", /location|city/]] },
+    edu: { anchor: /school|university|college|institution/, partner: /degree/, add: /^\+?\s*add( another| more| an?)?( education| school| degree)?\s*$/i, head: /education/i,
+      fields: [["gpa", /gpa|grade average|overall result/], ["start", /\bfrom\b|start|first year/], ["end", /^to\b|\bto$|end|graduat|last year/], ["field", /field of study|major|discipline|area of study/], ["degree", /degree/], ["school", /school|university|college|institution/]] },
+  };
+  function eduEntries(profile) {
+    if (Array.isArray(profile.education_history) && profile.education_history.length) return profile.education_history;
+    const e = profile.education; if (!e) return [];
+    const one = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+    return [{ school: one(e.school)[0], school_choices: one(e.school), degree: one(e.degree)[0], degree_choices: one(e.degree), field: one(e.discipline)[0] || e.major_text, field_choices: one(e.discipline), gpa: e.gpa_text, start: { month: e.start_month, year: e.start_year }, end: { month: e.end_month, year: e.end_year } }];
+  }
+  const labelFor = (el) => norm(ownLabel(el) || el.getAttribute("aria-label") || el.placeholder || el.name || el.id || "");
+  function blocks(kind) {
+    const R = REP[kind];
+    const ctrls = [...document.querySelectorAll(CONTROL_SEL)].filter((e) => e.offsetParent !== null && !e.closest("#job-autofill-panel"));
+    const anchors = ctrls.filter((e) => R.anchor.test(labelFor(e)) && e.tagName !== "BUTTON");
+    const others = ctrls.filter((e) => e.tagName !== "BUTTON" && Object.entries(REP).some(([k, r]) => k !== kind && r.anchor.test(labelFor(e))));
+    const out = [];
+    for (const a of anchors) {
+      let c = a.parentElement, best = null;
+      for (let i = 0; i < 8 && c && c !== document.body; i++, c = c.parentElement) {
+        const n = anchors.filter((x) => c.contains(x)).length;
+        if (n > 1) break;
+        // With a single entry nothing above stops the climb, so also stop at the section's own "Add" button
+        // or at another kind of section (a lone education block must not swallow the work-experience list).
+        if (others.some((x) => c.contains(x)) || [...c.querySelectorAll("button, [role=button], a")].some((b) => !b.contains(a) && Object.values(REP).some((r) => r.add.test((textOf(b) || b.getAttribute("aria-label") || "").trim())))) break;
+        if ([...c.querySelectorAll(CONTROL_SEL)].some((x) => x !== a && R.partner.test(labelFor(x)))) best = c;
+      }
+      if (best && !out.includes(best)) out.push(best);
+    }
+    return out;
+  }
+  function addButton(kind, near) {
+    const R = REP[kind];
+    const btns = [...document.querySelectorAll("button, [role=button], a")].filter((b) => b.offsetParent !== null && !b.closest("#job-autofill-panel") && R.add.test((textOf(b) || b.getAttribute("aria-label") || "").trim()));
+    if (!btns.length) return null;
+    // Prefer the button inside or right after this section.
+    const scoped = btns.filter((b) => { let c = b.parentElement; for (let i = 0; i < 6 && c; i++, c = c.parentElement) if (R.head.test((c.querySelector("h1,h2,h3,h4,h5,legend,[role=heading]") || {}).textContent || "")) return true; return false; });
+    const list = scoped.length ? scoped : btns;
+    const generic = list.filter((b) => /experience|education|school|position|employ/i.test(textOf(b) + (b.getAttribute("aria-label") || "")));
+    return (generic[0] || (near ? list.find((b) => near.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) : null) || list[0]) || null;
+  }
+  async function setDate(ctrls, which, d) {
+    if (!d || !d.year) return false;
+    const T = TK(); const mn = T ? T.monthNum(d.month) : null; const mm = mn ? String(mn).padStart(2, "0") : "01";
+    let ok = false;
+    for (const el of ctrls) {
+      const l = labelFor(el) + " " + norm(textOf(container([el])).slice(0, 80));
+      if (/month/.test(labelFor(el)) && mn) ok = (el.tagName === "SELECT" ? fillSelect(el, { text: T.MONTHS[mn - 1], choices: [T.MONTHS[mn - 1], T.MONTHS[mn - 1].slice(0, 3), mm, String(mn)] }) : await fillText(el, { text: mm })) || ok;
+      else if (/year/.test(labelFor(el))) ok = (el.tagName === "SELECT" ? fillSelect(el, { text: String(d.year), choices: [String(d.year)] }) : await fillText(el, { text: String(d.year) })) || ok;
+      else if (el.type === "month") ok = await fillText(el, { text: `${d.year}-${mm}` }) || ok;
+      else if (el.type === "date") ok = await fillText(el, { text: `${d.year}-${mm}-01` }) || ok;
+      else if (el.tagName === "INPUT") { const ph = (el.placeholder || "").toUpperCase(); ok = await fillText(el, { text: /^YYYY$/.test(ph) ? String(d.year) : `${mm}/${d.year}` }) || ok; }
+      void l;
+    }
+    return ok;
+  }
+  async function fillBlock(kind, block, entry) {
+    const R = REP[kind];
+    const ctrls = [...block.querySelectorAll(CONTROL_SEL)].filter((e) => e.offsetParent !== null);
+    ctrls.forEach((e) => handled.add(e));
+    const dates = { start: [], end: [] };
+    let n = 0;
+    for (const el of ctrls) {
+      if (el.tagName === "BUTTON" && !el.getAttribute("aria-haspopup")) continue;
+      const own = labelFor(el);
+      // Month/Year sub-fields take their meaning (From/To) from the group around them.
+      const ctx = /^(month|year|mm|yyyy)$/.test(own) ? norm(textOf(el.closest("fieldset, [role=group]") || container([el])).slice(0, 60)) + " " + own : own;
+      const key = (R.fields.find(([, re]) => re.test(ctx)) || [])[0];
+      if (!key) continue;
+      if (key === "start" || key === "end") { dates[key].push(el); continue; }
+      const v = entry[key];
+      if (key === "current") { if (el.type === "checkbox") { fillCheck(el, !!entry.current); n++; } continue; }
+      if (v == null || v === "") continue;
+      const ans = { text: String(v), choices: entry[key + "_choices"] || [String(v)] };
+      const sub = el.tagName === "SELECT" ? "select" : el.getAttribute("role") === "combobox" || el.getAttribute("aria-haspopup") ? "combo" : "text";
+      const ok = sub === "select" ? fillSelect(el, ans) : sub === "combo" ? await fillCombo(el, ans) : await fillText(el, ans);
+      if (ok) n++;
+    }
+    if (await setDate(dates.start, "start", entry.start)) n++;
+    if (!entry.current && await setDate(dates.end, "end", entry.end)) n++;
+    return n;
+  }
+  async function fillRepeaters(profile, report, done) {
+    const sets = { exp: Array.isArray(profile.experience) ? profile.experience : [], edu: eduEntries(profile) };
+    for (const kind of ["exp", "edu"]) {
+      const entries = sets[kind].slice(0, 6); if (!entries.length) continue;
+      let bl = blocks(kind);
+      // Plain education fields (no repeating section) are handled by the normal rules; only use the repeater
+      // when entries exist or the page offers an explicit "Add education" button.
+      if (!bl.length && kind === "edu") { const b = addButton(kind); if (!b || !/educat|school|degree/i.test(textOf(b) + (b.getAttribute("aria-label") || ""))) continue; }
+      for (let i = 0; i < entries.length; i++) {
+        if (i >= bl.length) {
+          const add = addButton(kind, bl[bl.length - 1]); if (!add) break;
+          add.click(); await waitQuiet(2000, 400, true);
+          bl = blocks(kind); if (i >= bl.length) break;
+        }
+        const n = await fillBlock(kind, bl[i], entries[i]);
+        if (n) { const e = entries[i]; done(null, (kind === "exp" ? "Work experience " : "Education ") + (i + 1), kind === "exp" ? `${e.title || ""} · ${e.company || ""}` : `${e.school || ""}`); }
+      }
+    }
+  }
+
+  // ---------- cover letters ----------
+  function coverFromTemplate(tpl) {
+    const T = TK(); const p = CFG && CFG.profile ? CFG.profile.identity || {} : {};
+    const vars = { company: (APP && APP.company) || (T ? T.company() : ""), title: (APP && APP.title) || document.title, date: new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }), name: p.full_name || [p.first_name, p.last_name].filter(Boolean).join(" "), first_name: p.first_name || "", last_name: p.last_name || "" };
+    return String(tpl).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+  }
+  function coverFileName() {
+    const p = CFG && CFG.profile ? CFG.profile.identity || {} : {};
+    const co = ((APP && APP.company) || "Company").replace(/[^\w]+/g, "_").replace(/^_|_$/g, "");
+    return [p.last_name, p.first_name, "Cover_Letter", co].filter(Boolean).join("_") + ".pdf";
   }
 
   // ---------- undo / re-attach / next ----------
@@ -779,6 +1068,9 @@
       .res select option{color:#16130f;background:#fff}
       .msg{padding:8px 16px 0;color:var(--ink3);font-size:12px}.msg:empty{display:none}.msg.bad{color:var(--bad)}
       .att{padding:6px 16px 0;color:var(--ink2);font-size:12px}.att:empty{display:none}.att b{color:var(--ink);font-weight:650}
+      .dup{margin:8px 12px 0;padding:8px 10px;border-radius:10px;background:rgba(180,83,42,.1);box-shadow:0 0 0 1px rgba(180,83,42,.35) inset;color:var(--ink);font-size:12px;line-height:1.4}.dup b{font-weight:650;color:var(--bad)}
+      .rem{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11.5px;color:var(--ink2);cursor:pointer}.rem input{margin:0;accent-color:var(--ink)}.need li:not(.done) .rem{display:none}
+      .lnk{font:inherit;color:var(--ink);background:none;border:0;padding:0;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
       .msg button.cn{font:inherit;color:var(--ink);background:none;border:0;padding:0 0 0 6px;text-decoration:underline;cursor:pointer}
       .body{overflow:auto;padding:2px 0 6px}
       .st,details summary{display:flex;align-items:center;gap:8px;padding:13px 16px 5px;font:600 11px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink2)}
@@ -844,15 +1136,16 @@
         <div class="cnt" aria-live="polite"></div>
         <div class="res"><span>Resume</span><select aria-label="Resume variant">${Object.keys(variants).map((v) => `<option value="${h(v)}"${v === (ATTACHED || report.variant) ? " selected" : ""}>${h(vLabel(v))}</option>`).join("")}</select></div>
         <div class="att"></div>
+        <div class="dup" role="status" hidden></div>
         <div class="msg" aria-live="polite">${h("Picked by " + (/manual/.test(report.reason) ? "you" : /posting/.test(report.reason) ? "the posting's wording" : /title/.test(report.reason) ? "the job title" : "default") + ". Change it above if it's wrong.")}</div>
         <div class="body">
-          ${report.unfilled.length ? `<div class="st">Needs you<span class="sp"></span>${report.unfilled.some(draftable) ? `<button class="dall" title="Ask Claude to draft every open text answer">Draft all</button>` : ""}</div><ul class="need">${order.map((i) => `<li tabindex="0" data-i="${i}"><span class="d">${report.unfilled[i].required ? "*" : "•"}</span><span class="q">${h(report.unfilled[i].q.replace(/\s*\*\s*$/, "").slice(0, 90))}<span class="w">${h(report.unfilled[i].why)}</span>${draftable(report.unfilled[i]) ? `<span class="dslot" data-k="${i}"><span class="dr"><button class="dq" data-k="${i}">Draft with Claude</button></span></span>` : ""}</span></li>`).join("")}</ul>` : ""}
+          ${report.unfilled.length ? `<div class="st">Needs you<span class="sp"></span>${report.unfilled.some(draftable) ? `<button class="dall" hidden title="Draft every open text answer from your facts">Draft all</button>` : ""}</div><ul class="need">${order.map((i) => `<li tabindex="0" data-i="${i}"><span class="d">${report.unfilled[i].required ? "*" : "•"}</span><span class="q">${h(report.unfilled[i].q.replace(/\s*\*\s*$/, "").slice(0, 90))}<span class="w">${h(report.unfilled[i].why)}</span>${draftable(report.unfilled[i]) ? `<span class="dslot" data-k="${i}"></span>` : ""}${rememberable(report.unfilled[i]) ? `<label class="rem"><input type="checkbox" data-rem="${i}" checked> Remember this answer</label>` : ""}</span></li>`).join("")}</ul>` : ""}
           ${report.review.length ? `<div class="st">Check these (site prefilled)</div><ul class="rev">${report.review.map((r, i) => `<li tabindex="0" data-r="${i}"><span class="d" style="color:var(--mut)">?</span><span class="q">${h(r.q.slice(0, 70))}<span class="w">${h(r.value)}</span></span></li>`).join("")}</ul>` : ""}
           <div class="chk" aria-live="polite"></div>
           ${report.filled.length ? `<details><summary>Filled (${report.filled.length})</summary><ul>${report.filled.map((f) => `<li><span class="d">✓</span><span class="q">${h(f.q.slice(0, 70))}<span class="w">${h(f.value)}</span></span></li>`).join("")}</ul></details>` : ""}
         </div>
         <div class="act"><button class="pri nx" title="Alt+Shift+N">Next field</button><button class="fa" title="Fill the form again (⌥⇧F): refills empty fields and re-attaches a removed resume">Fill again</button><button class="vf" title="Re-read every filled field and list required fields still empty">Check fields</button><button class="un" title="Put every field back the way it was before the last fill">Undo</button></div>
-        <div class="ft"><span class="n">${report.ms} ms</span> · Autofill never submits. Review, then submit yourself.</div>
+        <div class="ft"><span class="n">${report.step > 1 ? `Step ${report.step} · ` : ""}${report.ms} ms</span> · Never submits. <button class="lnk apps">Applications</button></div>
       </div>
       <button class="pill" aria-label="Open Job Autofill"><span>Autofill</span><b class="pc"></b></button>
       </div>`;
@@ -861,6 +1154,7 @@
     const say = (t, bad) => { msg.textContent = t; msg.classList.toggle("bad", !!bad); };
     const refresh = () => {
       if (PANEL && PANEL.showAtt) PANEL.showAtt();
+      if (PANEL && PANEL.remember && PANEL.host === host) scheduleRemember();
       let doneN = 0, reqLeft = 0;
       report.unfilled.forEach((u, i) => {
         const ok = isFilled(u); if (ok) doneN++; else if (u.required) reqLeft++;
@@ -879,16 +1173,33 @@
     document.addEventListener("input", onEdit, true); document.addEventListener("change", onEdit, true); document.addEventListener("click", onEdit, true);
     PANEL = { host, report, onEdit, refresh };
     PANEL.wrap = wrap;
-    DRAFTS.clear(); clearTimeout(draftTimer);
+    DRAFTS.clear();
+    PANEL.remember = new Map(report.unfilled.map((u, i) => [i, true]));
+    PANEL.showDupes = (list) => {
+      const box = $(".dup"); const same = list.find((d) => d.sameJob && d.status === "submitted");
+      const others = list.filter((d) => !d.sameJob && d.status === "submitted");
+      if (!same && !others.length) { box.hidden = true; return; }
+      const fmt = (d) => new Date(d.date).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      box.innerHTML = same ? `<b>Already applied</b> to this job on ${h(fmt(same))}.` : `<b>Applied before at ${h(others[0].company)}:</b> ${others.slice(0, 2).map((d) => `${h(d.title)} (${h(fmt(d))})`).join("; ")}${others.length > 2 ? ` +${others.length - 2} more` : ""}.`;
+      box.hidden = false;
+    };
+    chrome.storage.local.get({ ai: {}, coverTemplate: "" }).then(({ ai, coverTemplate }) => {
+      if (!PANEL || PANEL.host !== host) return;
+      PANEL.canDraft = !!(ai && ai.enabled && (ai.key || ai.provider === "openai"));
+      PANEL.coverTpl = coverTemplate || "";
+      const da = $(".dall"); if (da) da.hidden = !PANEL.canDraft;
+      PANEL.renderDrafts();
+    }).catch(() => {});
     PANEL.renderDrafts = () => sh.querySelectorAll(".dslot").forEach((slot) => {
       const i = +slot.dataset.k, d = DRAFTS.get(i);
-      if (!d) slot.innerHTML = `<span class="dr"><button class="dq" data-k="${i}">Draft with Claude</button></span>`;
-      else if (d.status === "sending") slot.innerHTML = `<span class="w">Sending to Claude…</span>`;
-      else if (d.status === "queued") slot.innerHTML = `<span class="w">Queued. In Claude Code, say “draft my autofill answers”.</span>`;
-      else if (d.status === "offline") slot.innerHTML = `<span class="w" style="color:var(--bad)">Claude bridge isn't running (${h(d.note)}). Open Claude Code, then retry.</span><span class="dr"><button class="dq" data-k="${i}">Retry</button></span>`;
-      else if (d.status === "ready") slot.innerHTML = `<span class="draft" tabindex="0">${h(d.text)}</span><span class="dr"><button class="ins" data-k="${i}">Insert</button><button class="dq" data-k="${i}">Redo</button><button class="dis" data-k="${i}">Dismiss</button></span>${d.note ? `<span class="w">${h(d.note)}</span>` : ""}`;
-      else if (d.status === "needs_you") slot.innerHTML = `<span class="w">Claude needs you for this one: ${h(d.note || "no facts on file")}</span>`;
-      else if (d.status === "inserted") slot.innerHTML = `<span class="w">Draft inserted. Read it over before you submit.</span>`;
+      const u = report.unfilled[i], cover = /cover letter/.test(u.why), file = cover && ((u.els && u.els[0]) || u.el || {}).type === "file";
+      const start = `<span class="dr"><button class="dq" data-k="${i}">${cover ? "Draft letter" : "Draft"}</button>${cover && PANEL.coverTpl ? `<button class="tpl" data-k="${i}">Use template</button>` : ""}</span>`;
+      if (!d) slot.innerHTML = PANEL.canDraft || (cover && PANEL.coverTpl) ? (PANEL.canDraft ? start : `<span class="dr"><button class="tpl" data-k="${i}">Use template</button></span>`) : "";
+      else if (d.status === "sending") slot.innerHTML = `<span class="w">Drafting…</span>`;
+      else if (d.status === "offline") slot.innerHTML = `<span class="w" style="color:var(--bad)">${h(d.note)}</span>${start}`;
+      else if (d.status === "ready") slot.innerHTML = `<span class="draft" tabindex="0">${h(d.text)}</span><span class="dr"><button class="ins" data-k="${i}">${file ? "Attach as PDF" : "Insert"}</button><button class="dq" data-k="${i}">Redo</button><button class="dis" data-k="${i}">Dismiss</button></span>${d.note ? `<span class="w">${h(d.note)}</span>` : ""}`;
+      else if (d.status === "needs_you") slot.innerHTML = `<span class="w">Needs you: ${h(d.note || "your facts don't cover this")}</span>`;
+      else if (d.status === "inserted") slot.innerHTML = `<span class="w">${file ? `Attached ${h(d.fileName || "the letter")} as a PDF.` : "Draft inserted."} Read it over before you submit.</span>`;
     });
     PANEL.keep = keepAttached(host, () => PANEL && PANEL.host === host);
     const pick = (li) => {
@@ -897,9 +1208,12 @@
       else if (li.dataset.e != null) focusEl(PANEL.empties[+li.dataset.e].el);
     };
     sh.addEventListener("click", (e) => {
+      const rem = e.target.closest("input[data-rem]"); if (rem) { e.stopPropagation(); PANEL.remember.set(+rem.dataset.rem, rem.checked); if (rem.checked) scheduleRemember(); return; }
+      if (e.target.closest(".apps")) { e.stopPropagation(); chrome.runtime.sendMessage({ type: "open-apps" }).catch(() => {}); return; }
       const b = e.target.closest("button[data-k], .dall");
       if (b) { e.stopPropagation(); const i = +b.dataset.k;
-        if (b.classList.contains("dall")) requestDrafts(report.unfilled.map((u, k) => k).filter((k) => draftable(report.unfilled[k]) && !isFilled(report.unfilled[k]) && !["queued", "ready", "inserted"].includes((DRAFTS.get(k) || {}).status)));
+        if (b.classList.contains("dall")) requestDrafts(report.unfilled.map((u, k) => k).filter((k) => draftable(report.unfilled[k]) && !isFilled(report.unfilled[k]) && !["sending", "ready", "inserted"].includes((DRAFTS.get(k) || {}).status) && !/cover letter/.test(report.unfilled[k].why)));
+        else if (b.classList.contains("tpl")) { DRAFTS.set(i, { status: "ready", text: coverFromTemplate(PANEL.coverTpl), note: "From your template. Edit the details for this company." }); PANEL.renderDrafts(); }
         else if (b.classList.contains("dq")) requestDrafts([i]);
         else if (b.classList.contains("ins")) insertDraft(i);
         else if (b.classList.contains("dis")) { DRAFTS.delete(i); PANEL.renderDrafts(); }
@@ -957,12 +1271,13 @@
     refresh();
   }
 
-  // ---------- drafts (local MCP bridge: Claude drafts, you insert) ----------
+  // ---------- drafts (optional AI drafting through the user's own API key; you insert) ----------
   const DRAFTS = new Map(); // unfilled index -> { id, status, text, note }
-  let draftTimer = null;
   const draftable = (u) => {
     const el = (u.els && u.els[0]) || u.el;
-    if (!el || /cover letter|multi-select/.test(u.why) || ["radio", "checks", "buttons", "select", "combo"].includes(u.sub)) return false;
+    if (!el) return false;
+    if (/cover letter/.test(u.why)) return el.type === "file" || el.tagName === "TEXTAREA" || el.tagName === "INPUT";
+    if (/multi-select/.test(u.why) || ["radio", "checks", "buttons", "select", "combo"].includes(u.sub)) return false;
     return el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|)$/.test(el.type || ""));
   };
   const limitOf = (q, el) => {
@@ -971,31 +1286,34 @@
   };
   async function requestDrafts(idx) {
     const r = PANEL && PANEL.report; if (!r) return;
-    const items = idx.map((i) => { const u = r.unfilled[i], el = (u.els && u.els[0]) || u.el;
-      return { key: String(i), question: u.q.replace(/\s*\*\s*$/, ""), required: u.required, field: el.tagName === "TEXTAREA" ? "long text" : "short text", limit: limitOf(u.q, el) }; });
-    const context = { job_title: r.title, page_title: document.title, site: location.hostname, url: location.href.split("#")[0], ats: r.ats, resume_variant: r.variant, posting_excerpt: textOf(document.body).replace(/\s+/g, " ").slice(0, 6000) };
+    const context = { job_title: (APP && APP.title) || r.title, company: APP && APP.company, site: location.hostname, resume_variant: ATTACHED || r.variant, posting: String((document.body && document.body.innerText) || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").slice(0, 8000) };
     idx.forEach((i) => DRAFTS.set(i, { status: "sending" })); PANEL.renderDrafts();
-    let res; try { res = await chrome.runtime.sendMessage({ type: "draft-request", items, context }); } catch (e) { res = { error: String(e) }; }
-    if (!res || res.error) { idx.forEach((i) => DRAFTS.set(i, { status: "offline", note: (res && res.error) || "bridge offline" })); PANEL.renderDrafts(); return; }
-    res.ids.forEach((id, k) => DRAFTS.set(idx[k], { id, status: "queued" }));
-    PANEL.renderDrafts(); pollDrafts();
-  }
-  function pollDrafts() {
-    clearTimeout(draftTimer);
-    const waiting = [...DRAFTS.entries()].filter(([, d]) => d.status === "queued");
-    if (!waiting.length || !PANEL) return;
-    draftTimer = setTimeout(async () => {
-      let res; try { res = await chrome.runtime.sendMessage({ type: "draft-poll", ids: waiting.map(([, d]) => d.id) }); } catch (e) {}
-      if (res && res.items) for (const it of res.items) { const e = waiting.find(([, d]) => d.id === it.id); if (e && it.status !== "queued") DRAFTS.set(e[0], { id: it.id, status: it.status, text: it.text, note: it.note }); }
-      if (PANEL) PANEL.renderDrafts();
-      pollDrafts();
-    }, 3000);
+    // A few at a time: fast, and gentle on rate limits.
+    const queue = idx.slice();
+    const worker = async () => {
+      while (queue.length) {
+        const i = queue.shift(); const u = r.unfilled[i], el = (u.els && u.els[0]) || u.el;
+        const cover = /cover letter/.test(u.why);
+        const item = { kind: cover ? "cover_letter" : "answer", question: cover ? "Cover letter" : cleanQ(u.q), field: cover ? "cover letter" : el.tagName === "TEXTAREA" ? "long text" : "short text", limit: cover ? {} : limitOf(u.q, el) };
+        let res; try { res = await chrome.runtime.sendMessage({ type: "draft", item, context }); } catch (e) { res = { error: String(e) }; }
+        if (!PANEL || PANEL.report !== r) return;
+        if (!res || res.error) DRAFTS.set(i, { status: "offline", note: res && res.error === "setup" ? "Drafting is off. Add an API key in Settings (Applications → Settings)." : "Draft failed: " + ((res && res.error) || "unknown error") });
+        else if (res.needs_you) DRAFTS.set(i, { status: "needs_you", note: res.needs_you });
+        else DRAFTS.set(i, { status: "ready", text: res.text, note: res.note || "" });
+        PANEL.renderDrafts();
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
   }
   async function insertDraft(i) {
     const d = DRAFTS.get(i), u = PANEL && PANEL.report.unfilled[i]; if (!d || !d.text || !u) return;
     const el = (u.els && u.els[0]) || u.el; if (!el || !el.isConnected) return;
     snap({}, [el]);
-    if (await fillText(el, { text: d.text })) { DRAFTS.set(i, { ...d, status: "inserted" }); try { chrome.runtime.sendMessage({ type: "draft-ack", id: d.id, status: "inserted" }); } catch (e) {} }
+    if (el.type === "file") {
+      const T = TK(); if (!T) return;
+      const name = coverFileName();
+      if (await attachFile(el, { name, b64: T.pdf(d.text, { title: name.replace(/\.pdf$/, "") }) })) { DRAFTS.set(i, { ...d, status: "inserted", fileName: name }); PANEL.coverText = d.text; }
+    } else if (await fillText(el, { text: d.text })) { DRAFTS.set(i, { ...d, status: "inserted" }); if (/cover letter/.test(u.why)) PANEL.coverText = d.text; }
     PANEL.renderDrafts(); PANEL.refresh();
   }
 
@@ -1041,6 +1359,7 @@
         <label class="sw"><input type="checkbox" class="pill-t"${showPill ? " checked" : ""}> Show the Fill form button on job forms</label>
         <label class="sw"><input type="checkbox" class="pill-e"${pillEverywhere ? " checked" : ""}> Also on company career sites</label>
         <div class="lf"><kbd>⌥⇧F</kbd> fill form · <kbd>⌥⇧N</kbd> next field · never submits</div>
+        <div class="lf"><button class="lnk la" data-h="#apps">Applications</button> · <button class="lnk la" data-h="#answers">Saved answers</button> · <button class="lnk la" data-h="#settings">Settings</button> · <button class="lnk la" data-h="#setup">Setup guide</button></div>
       </div></div></div>`;
     const $ = (q) => sh.querySelector(q);
     const syncTheme = () => sh.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === THEME)));
@@ -1048,6 +1367,7 @@
     $(".x").onclick = closeLauncher;
     $(".pill-t").onchange = (e) => { try { chrome.storage.local.set({ showPill: e.target.checked }); } catch (er) {} };
     $(".pill-e").onchange = (e) => { try { chrome.storage.local.set({ pillEverywhere: e.target.checked }); } catch (er) {} };
+    sh.querySelectorAll(".la").forEach((b) => (b.onclick = () => { chrome.runtime.sendMessage({ type: "open-apps", hash: b.dataset.h }).catch(() => {}); closeLauncher(); }));
     $(".pv").onclick = () => { const v = $(".v").value === "auto" ? (det && det.variant) || profile.resume.default : $(".v").value; chrome.runtime.sendMessage({ type: "open-resume", variant: v }).catch(() => {}); };
     $(".go").onclick = async () => {
       const go = $(".go"); go.disabled = true; go.firstChild.textContent = "Filling…";
@@ -1125,10 +1445,12 @@
 
   // Page trigger (Claude via ardia / Claude in Chrome): the page posts {__jobAutofill:"run"} and listens for the result.
   // On known ATS hosts stub.js owns the listener and loads this engine on demand; elsewhere the engine listens itself.
-  function onPageMessage(e) {
+  async function onPageMessage(e, allowed) {
     const d = e.data;
-    if (!d || typeof d !== "object" || !d.__jobAutofill) return;
+    if (!d || typeof d !== "object" || !d.__jobAutofill || d.__jobAutofill === "result" || d.__jobAutofill === "pong") return;
     if (e.source !== window && e.source !== window.parent) return;
+    // Same gate as stub.js: page scripts may only drive the engine when the user allowed automation.
+    if (!allowed) { const { pageTrigger } = await chrome.storage.local.get({ pageTrigger: false }).catch(() => ({ pageTrigger: false })); if (!pageTrigger) return; }
     const reply = (payload) => (e.source || window).postMessage({ __jobAutofill: d.__jobAutofill === "ping" ? "pong" : "result", id: d.id, ...payload }, "*");
     if (d.__jobAutofill === "ping") return reply({ version: VERSION, hasForm: hasForm(), frame: window === top ? "top" : "iframe" });
     if (d.__jobAutofill === "verify") return reply({ verify: verify() });

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job Autofill</title>
+<link rel="stylesheet" href="apps.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<header class="top">
+  <h1>Autofill.</h1>
+  <nav role="tablist" aria-label="Sections">
+    <button role="tab" data-tab="apps" aria-selected="true">Applications</button>
+    <button role="tab" data-tab="profile" aria-selected="false">Profile</button>
+    <button role="tab" data-tab="answers" aria-selected="false">Saved answers</button>
+    <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+  </nav>
+  <button class="btn ghost" id="openSetup">Setup guide</button>
+  <div class="seg" role="group" aria-label="Theme"><button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div>
+</header>
+
+<main>
+  <!-- Applications -->
+  <section id="apps" role="tabpanel" class="panel">
+    <div class="bar">
+      <input id="q" type="search" placeholder="Search company or role" aria-label="Search applications">
+      <select id="status" aria-label="Filter by status"><option value="">All</option><option value="submitted">Submitted</option><option value="attempted">Submit clicked</option><option value="started">Started</option></select>
+      <span class="sp"></span>
+      <button class="btn" id="exportCsv">Export CSV</button>
+      <button class="btn" id="exportJson">Export JSON</button>
+      <label class="btn" tabindex="0">Import<input id="importFile" type="file" accept=".json,.csv" hidden></label>
+    </div>
+    <p class="hint" id="count"></p>
+    <div class="card list" id="appList"></div>
+    <div class="empty card" id="appsEmpty" hidden>
+      <b>No applications yet.</b>
+      <p>Each form you fill shows up here. When you submit it, the extension keeps the answers you sent and the resume you attached, and warns you before you apply to the same job again.</p>
+      <p>Already applied to some jobs? Import a CSV with <code>company</code>, <code>title</code>, <code>date</code> and optional <code>url</code> columns so duplicate checks include them.</p>
+    </div>
+  </section>
+
+  <!-- Profile -->
+  <section id="profile" role="tabpanel" class="panel" hidden>
+    <div class="card form">
+      <h2>Start from your resume</h2>
+      <p class="hint">Upload your resume as a PDF and the fields below fill from it. It's read on this computer; nothing is uploaded. Check what it found, then add what a resume doesn't say.</p>
+      <div class="drop" data-drop="profile"><label class="btn pri" tabindex="0">Upload resume PDF<input type="file" accept="application/pdf" data-parse hidden></label><span class="hint" data-parse-out aria-live="polite">or drop it here</span></div>
+      <label class="sw"><input type="checkbox" data-attach> Also attach this PDF to applications</label>
+    </div>
+    <div class="card form"><div class="pform" data-sections="contact,education"></div></div>
+    <div class="card form"><h2>Work experience</h2><p class="hint">Newest first. Forms with repeating “Add work experience” sections (Workday and others) fill from this list.</p><div id="xpList"></div></div>
+    <div class="card form"><div class="pform" data-sections="location,eligibility,selfid"></div></div>
+    <div class="card form">
+      <h2>Resumes</h2>
+      <p class="hint">Add one resume or several (say, one for data roles and one for consulting). On each application the extension reads the job title and posting and attaches the resume whose text fits best; “Use for” keywords that appear in the job title win outright. You can always switch resumes in the panel.</p>
+      <div id="resumeRows"></div>
+    </div>
+    <div class="card form">
+      <h2>Profile file <span class="tag">advanced</span></h2>
+      <p class="hint">Everything above is saved as a profile in this browser. You can also edit the JSON directly: export it, change answer wording or reusable essay answers, and load it back.</p>
+      <div class="row"><span id="profileState" class="pill-s"></span><span class="sp"></span><button class="btn" id="profileExport">Export JSON</button><label class="btn" tabindex="0">Load JSON<input id="profileFile" type="file" accept=".json" hidden></label><button class="btn ghost" id="profileClear">Use the file in the folder</button></div>
+    </div>
+    <p class="hint" id="psaved" aria-live="polite"></p>
+  </section>
+
+  <!-- Saved answers -->
+  <section id="answers" role="tabpanel" class="panel" hidden>
+    <p class="hint">Answers you typed on earlier forms with “Remember this answer” on. A saved answer fills the same question next time and shows as “saved answer” in the panel. Answers that name a company are reused only at that company.</p>
+    <div class="card list" id="ansList"></div>
+    <div class="empty card" id="ansEmpty" hidden><b>No saved answers yet.</b><p>Fill a question the extension didn't know, keep “Remember this answer” checked, and it's saved here.</p></div>
+  </section>
+
+  <!-- Settings -->
+  <section id="settings" role="tabpanel" class="panel" hidden>
+    <div class="card form">
+      <h2>On-page button</h2>
+      <label class="sw"><input type="checkbox" id="showPill"> Show the Fill form button on job forms</label>
+      <label class="sw"><input type="checkbox" id="pillEverywhere"> Also on company career sites</label>
+      <label class="sw"><input type="checkbox" id="autoSteps"> Fill each new step of multi-step forms (Workday, iCIMS, Taleo) automatically</label>
+    </div>
+
+    <div class="card form">
+      <h2>Automation <span class="tag">advanced</span></h2>
+      <p class="hint">For browser-automation tools (Playwright, Puppeteer, AI browser agents) that start a fill by posting a message to the page. Leave this off unless you use one: while it's on, any script on a page you visit can start a fill and read the answers that were filled.</p>
+      <label class="sw"><input type="checkbox" id="pageTrigger"> Allow scripts on the page to start a fill</label>
+    </div>
+
+    <div class="card form">
+      <h2>Cover letter template</h2>
+      <p class="hint">Used by “Use template” on cover-letter fields. Placeholders: <code>{company}</code> <code>{title}</code> <code>{name}</code> <code>{date}</code>. Upload fields get the letter as a PDF.</p>
+      <textarea id="coverTemplate" rows="8" placeholder="Dear {company} team,&#10;&#10;I'm applying for the {title} role…&#10;&#10;Sincerely,&#10;{name}"></textarea>
+    </div>
+
+    <div class="card form" id="aiCard">
+      <h2>AI drafting <span class="tag">optional</span></h2>
+      <p class="hint">Off unless you turn it on. When on, “Draft” sends the question, the posting text and your facts below to the tool you pick, using your own account, and shows the draft for you to insert or ignore. Nothing is sent anywhere else, and the extension never submits.</p>
+      <label class="sw"><input type="checkbox" id="aiEnabled"> Turn on AI drafting</label>
+      <div class="ai-form" data-ai="settings"></div>
+      <label class="sw"><input type="checkbox" id="aiPlain"> Plain-writing check: scan each draft for phrasing that reads as machine-written (em dashes, “I'm excited to…”, stock words like “leverage”) and revise those phrases. Costs one extra request, only when a draft needs it.</label>
+      <label class="block">Your facts <span class="hint">(resume text, projects, numbers, stories: drafts use only this)</span><textarea id="aiFacts" rows="10"></textarea></label>
+      <label class="block">Writing style <span class="hint">(optional: a paragraph you wrote, or notes on tone)</span><textarea id="aiStyle" rows="4"></textarea></label>
+      <div class="row"><button class="btn pri" id="aiTest">Test drafting</button><span id="aiTestOut" class="hint" aria-live="polite"></span></div>
+    </div>
+
+    <div class="card form">
+      <h2>Data</h2>
+      <p class="hint">Everything (applications, saved answers, settings, your key) is stored in this browser's extension storage on this computer. Export your applications before uninstalling.</p>
+      <div class="row"><button class="btn" id="rerunSetup">Show setup again</button><button class="btn danger" id="wipe">Delete applications and saved answers</button></div>
+    </div>
+    <p class="hint" id="saved" aria-live="polite"></p>
+  </section>
+</main>
+
+<!-- Detail drawer -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer card" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" hidden>
+  <div class="dh"><div><h2 id="dTitle"></h2><p class="hint" id="dMeta"></p></div><button class="ib" id="dClose" aria-label="Close">×</button></div>
+  <div id="dBody"></div>
+  <div class="row"><a class="btn" id="dOpen" target="_blank" rel="noopener">Open posting</a><select id="dStatus" aria-label="Status"><option value="started">Started</option><option value="attempted">Submit clicked</option><option value="submitted">Submitted</option></select><span class="sp"></span><button class="btn danger" id="dDelete">Delete</button></div>
+</aside>
+
+<!-- First-run setup -->
+<div class="overlay" id="setup" role="dialog" aria-modal="true" aria-labelledby="sTitle" hidden>
+  <div class="sheet card">
+    <div class="steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="step" data-s="0">
+      <p class="eyebrow">Welcome</p>
+      <h2 id="sTitle">Autofill.</h2>
+      <p>Fills job applications from your own profile, attaches the right resume and keeps a record of what you applied to. It never clicks submit: you review every form and send it yourself.</p>
+      <ul class="how">
+        <li><b>Fill form</b> appears on application pages. Click it or press <kbd>⌥⇧F</kbd>.</li>
+        <li>The panel lists what still needs you, required fields first. <kbd>⌥⇧N</kbd> jumps to the next one.</li>
+        <li><b>Check fields</b> re-reads every answer before you submit.</li>
+      </ul>
+      <p class="hint">Setup takes about three minutes. You can reopen it any time from <b>Setup guide</b> at the top of this page or from the toolbar button.</p>
+    </div>
+    <div class="step" data-s="1" hidden>
+      <p class="eyebrow">Step 1 of 4</p>
+      <h2>Upload your resume</h2>
+      <p>The extension reads your PDF on this computer and fills in what it finds. Check each field and fix anything it got wrong.</p>
+      <div class="drop" data-drop="setup"><label class="btn pri" tabindex="0">Upload resume PDF<input type="file" accept="application/pdf" data-parse hidden></label><span class="hint" data-parse-out aria-live="polite">or drop it here</span></div>
+      <label class="sw"><input type="checkbox" data-attach> Also attach this PDF to applications</label>
+      <div class="pform" data-sections="contact,education"></div>
+      <p class="hint" data-xp-count></p>
+    </div>
+    <div class="step" data-s="2" hidden>
+      <p class="eyebrow">Step 2 of 4</p>
+      <h2>What a resume doesn't say</h2>
+      <p>Applications also ask where you live, whether you can work in the US, and optional demographic questions. Answer once here.</p>
+      <div class="pform" data-sections="location,eligibility,selfid"></div>
+    </div>
+    <div class="step" data-s="3" hidden>
+      <p class="eyebrow">Step 3 of 4</p>
+      <h2>Your data stays here</h2>
+      <ul class="how">
+        <li>Your profile, applications, saved answers and settings live in this browser on this computer.</li>
+        <li>When you submit a form, the extension keeps the answers and resume you sent, and warns you before you apply to the same job twice.</li>
+        <li>Answers you type for new questions can be saved and reused. Uncheck “Remember this answer” to skip one.</li>
+        <li>Export everything as CSV or JSON from Applications.</li>
+      </ul>
+    </div>
+    <div class="step" data-s="4" hidden>
+      <p class="eyebrow">Step 4 of 4 · optional</p>
+      <h2>AI drafting</h2>
+      <p>Autofill works fully without AI. With it, the panel can draft open questions and cover letters from facts you give it. Drafts always wait for you to insert them. Which AI do you use?</p>
+      <div class="ai-form" data-ai="setup"></div>
+      <div class="sfacts" hidden>
+        <label class="block">Your facts <span class="hint">(paste your resume text; drafts use only this, and you can add more in Settings)</span><textarea id="sFacts" rows="5"></textarea></label>
+        <div class="row"><button class="btn" id="sTest">Test</button><span id="sTestOut" class="hint" aria-live="polite"></span></div>
+      </div>
+    </div>
+    <div class="nav"><button class="btn ghost" id="sBack">Back</button><span class="sp"></span><button class="btn ghost" id="sSkip">Skip</button><button class="btn pri" id="sNext">Next</button></div>
+  </div>
+</div>
+<script src="track.js"></script>
+<script src="profile.js"></script>
+<script src="apps.js"></script>
+</body>
+</html>

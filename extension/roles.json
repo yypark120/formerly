@@ -1,0 +1,1140 @@
+{
+  "_note": "Role families used to match resumes to postings. 'title' is a regex tested against the job title (lowercase); 'kw' are words and phrases typical of postings and resumes in that family. Families overlap on purpose; matching scores them, it doesn't need one answer. 'examples' are job titles that must classify into the family (checked by test/validate_roles.mjs). See CONTRIBUTING.md.",
+  "families": [
+    {
+      "id": "software",
+      "label": "Software engineering",
+      "group": "Technology",
+      "title": "software (engineer|developer)|\\bswe\\b|full[- ]?stack|back[- ]?end|front[- ]?end|web developer|application developer|programmer|mobile (engineer|developer)|ios|android",
+      "kw": [
+        "java",
+        "python",
+        "javascript",
+        "typescript",
+        "react",
+        "node",
+        "api",
+        "microservices",
+        "git",
+        "unit tests",
+        "algorithms",
+        "data structures",
+        "c++",
+        "go",
+        "rust",
+        "backend",
+        "frontend",
+        "code review",
+        "debugging"
+      ],
+      "examples": [
+        "Software Engineer Intern",
+        "Full Stack Developer"
+      ]
+    },
+    {
+      "id": "devops",
+      "label": "DevOps, cloud and SRE",
+      "group": "Technology",
+      "title": "devops|site reliability|\\bsre\\b|cloud (engineer|architect)|platform engineer|infrastructure engineer|systems engineer|release engineer",
+      "kw": [
+        "aws",
+        "azure",
+        "gcp",
+        "kubernetes",
+        "docker",
+        "terraform",
+        "ci/cd",
+        "linux",
+        "monitoring",
+        "incident",
+        "observability",
+        "ansible",
+        "jenkins",
+        "uptime"
+      ],
+      "examples": [
+        "Site Reliability Engineer",
+        "Cloud Engineer Intern"
+      ]
+    },
+    {
+      "id": "security",
+      "label": "Cybersecurity",
+      "group": "Technology",
+      "title": "security|cyber|soc analyst|penetration|infosec|threat|vulnerability|grc",
+      "kw": [
+        "siem",
+        "incident response",
+        "vulnerability",
+        "threat",
+        "nist",
+        "iso 27001",
+        "firewall",
+        "penetration testing",
+        "soc",
+        "malware",
+        "iam",
+        "compliance",
+        "risk assessment",
+        "splunk"
+      ],
+      "examples": [
+        "Cybersecurity Analyst Intern",
+        "SOC Analyst"
+      ]
+    },
+    {
+      "id": "it_support",
+      "label": "IT support and systems",
+      "group": "Technology",
+      "title": "it (support|specialist|technician|analyst)|help ?desk|service desk|desktop support|systems administrator|network (administrator|technician|engineer)",
+      "kw": [
+        "troubleshooting",
+        "active directory",
+        "ticketing",
+        "hardware",
+        "windows",
+        "networking",
+        "help desk",
+        "office 365",
+        "servicenow",
+        "imaging",
+        "end users"
+      ],
+      "examples": [
+        "IT Support Specialist",
+        "Help Desk Technician"
+      ]
+    },
+    {
+      "id": "qa",
+      "label": "Quality assurance and testing",
+      "group": "Technology",
+      "title": "\\bqa\\b|quality assurance|test (engineer|analyst)|\\bsdet\\b|tester",
+      "kw": [
+        "test cases",
+        "regression",
+        "test plans",
+        "jira",
+        "selenium",
+        "manual testing",
+        "automation",
+        "bug",
+        "defects",
+        "test scripts",
+        "release readiness",
+        "cypress"
+      ],
+      "examples": [
+        "QA Analyst",
+        "Software Test Engineer"
+      ]
+    },
+    {
+      "id": "data_analytics",
+      "label": "Data and business analytics",
+      "group": "Data",
+      "title": "data analyst|analytics|business intelligence|\\bbi\\b|reporting analyst|insights analyst|business analyst.*data|data (and|&) analytics",
+      "kw": [
+        "sql",
+        "tableau",
+        "power bi",
+        "excel",
+        "dashboards",
+        "kpi",
+        "data visualization",
+        "python",
+        "r",
+        "reporting",
+        "a/b testing",
+        "statistics",
+        "looker",
+        "data cleaning",
+        "metrics"
+      ],
+      "examples": [
+        "Data Analyst Intern",
+        "Business Intelligence Analyst"
+      ]
+    },
+    {
+      "id": "data_science",
+      "label": "Data science and machine learning",
+      "group": "Data",
+      "title": "data scien|machine learning|\\bml\\b|\\bai\\b engineer|ai/ml|deep learning|applied scientist|research scientist.*(ml|ai)|nlp|computer vision",
+      "kw": [
+        "machine learning",
+        "models",
+        "pytorch",
+        "tensorflow",
+        "scikit-learn",
+        "regression",
+        "classification",
+        "nlp",
+        "llm",
+        "feature engineering",
+        "deep learning",
+        "experimentation",
+        "statistics"
+      ],
+      "examples": [
+        "Data Scientist Intern",
+        "Machine Learning Engineer"
+      ]
+    },
+    {
+      "id": "data_engineering",
+      "label": "Data engineering",
+      "group": "Data",
+      "title": "data engineer|analytics engineer|etl|data platform|big data",
+      "kw": [
+        "etl",
+        "pipelines",
+        "spark",
+        "airflow",
+        "dbt",
+        "snowflake",
+        "bigquery",
+        "kafka",
+        "data warehouse",
+        "data modeling",
+        "sql",
+        "databricks"
+      ],
+      "examples": [
+        "Data Engineer Intern",
+        "Analytics Engineer"
+      ]
+    },
+    {
+      "id": "product",
+      "label": "Product management",
+      "group": "Product and design",
+      "title": "product (manager|management|owner|lead)|\\bapm\\b|\\bpm\\b|associate product|technical product",
+      "kw": [
+        "roadmap",
+        "user stories",
+        "prd",
+        "requirements",
+        "prioritization",
+        "stakeholders",
+        "customer discovery",
+        "launch",
+        "agile",
+        "scrum",
+        "metrics",
+        "product strategy",
+        "user research"
+      ],
+      "examples": [
+        "Associate Product Manager",
+        "Product Management Intern"
+      ]
+    },
+    {
+      "id": "program",
+      "label": "Program and project management",
+      "group": "Product and design",
+      "title": "program manager|project manager|\\btpm\\b|project coordinator|pmo|scrum master|delivery manager",
+      "kw": [
+        "timelines",
+        "milestones",
+        "project plan",
+        "risks",
+        "dependencies",
+        "stakeholders",
+        "budget",
+        "scope",
+        "status reports",
+        "pmp",
+        "agile",
+        "cross-functional"
+      ],
+      "examples": [
+        "Technical Program Manager Intern",
+        "Project Coordinator"
+      ]
+    },
+    {
+      "id": "design",
+      "label": "UX, UI and product design",
+      "group": "Product and design",
+      "title": "(ux|ui|product|interaction|visual|graphic) designer|user experience|design intern",
+      "kw": [
+        "figma",
+        "wireframes",
+        "prototypes",
+        "user research",
+        "usability",
+        "design systems",
+        "adobe",
+        "personas",
+        "journey maps",
+        "accessibility",
+        "illustrator",
+        "photoshop"
+      ],
+      "examples": [
+        "UX Designer Intern",
+        "Product Designer"
+      ]
+    },
+    {
+      "id": "consulting",
+      "label": "Consulting",
+      "group": "Business",
+      "title": "consult|advisory|strategy analyst|business analyst",
+      "kw": [
+        "clients",
+        "engagements",
+        "recommendations",
+        "slides",
+        "powerpoint",
+        "stakeholder interviews",
+        "market sizing",
+        "case",
+        "deliverables",
+        "process improvement",
+        "strategy",
+        "workstreams"
+      ],
+      "examples": [
+        "Consulting Analyst Intern",
+        "Management Consultant"
+      ]
+    },
+    {
+      "id": "business_ops",
+      "label": "Business operations and strategy",
+      "group": "Business",
+      "title": "business operations|bizops|strategy (and|&) operations|strategic|chief of staff|operations analyst|business analyst",
+      "kw": [
+        "operations",
+        "process",
+        "efficiency",
+        "planning",
+        "okrs",
+        "forecasting",
+        "cross-functional",
+        "kpis",
+        "strategy",
+        "financial modeling",
+        "go-to-market"
+      ],
+      "examples": [
+        "Business Operations Intern",
+        "Strategy & Operations Analyst"
+      ]
+    },
+    {
+      "id": "operations",
+      "label": "Operations and logistics",
+      "group": "Business",
+      "title": "operations (manager|associate|coordinator|specialist)|logistics|warehouse|fulfillment|distribution|dispatch",
+      "kw": [
+        "logistics",
+        "inventory",
+        "shipping",
+        "warehouse",
+        "lean",
+        "six sigma",
+        "throughput",
+        "scheduling",
+        "vendors",
+        "fulfillment",
+        "safety"
+      ],
+      "examples": [
+        "Operations Coordinator",
+        "Logistics Analyst"
+      ]
+    },
+    {
+      "id": "supply_chain",
+      "label": "Supply chain and procurement",
+      "group": "Business",
+      "title": "supply chain|procurement|sourcing|purchasing|buyer|category (manager|analyst)|planner",
+      "kw": [
+        "suppliers",
+        "sourcing",
+        "procurement",
+        "rfp",
+        "negotiation",
+        "contracts",
+        "spend analysis",
+        "demand planning",
+        "inventory",
+        "erp",
+        "sap",
+        "cost savings"
+      ],
+      "examples": [
+        "Procurement Analyst Intern",
+        "Supply Chain Planner"
+      ]
+    },
+    {
+      "id": "finance",
+      "label": "Corporate finance and FP&A",
+      "group": "Finance",
+      "title": "financial analyst|fp&a|finance (associate|analyst|intern)|corporate finance|treasury|controller",
+      "kw": [
+        "financial modeling",
+        "forecasting",
+        "budget",
+        "variance analysis",
+        "p&l",
+        "excel",
+        "valuation",
+        "financial statements",
+        "reporting",
+        "cash flow"
+      ],
+      "examples": [
+        "Financial Analyst Intern",
+        "FP&A Analyst"
+      ]
+    },
+    {
+      "id": "banking",
+      "label": "Investment banking and markets",
+      "group": "Finance",
+      "title": "investment bank|\\bib\\b analyst|sales (and|&) trading|trader|capital markets|equity research|private equity|venture capital|asset management|wealth management|portfolio",
+      "kw": [
+        "valuation",
+        "dcf",
+        "lbo",
+        "m&a",
+        "pitch books",
+        "equities",
+        "fixed income",
+        "markets",
+        "portfolio",
+        "due diligence",
+        "comparables",
+        "bloomberg"
+      ],
+      "examples": [
+        "Investment Banking Summer Analyst",
+        "Private Equity Intern"
+      ]
+    },
+    {
+      "id": "accounting",
+      "label": "Accounting and audit",
+      "group": "Finance",
+      "title": "accountant|accounting|audit|tax (associate|analyst|intern)|bookkeep|\\bcpa\\b|accounts (payable|receivable)",
+      "kw": [
+        "gaap",
+        "audit",
+        "reconciliation",
+        "journal entries",
+        "general ledger",
+        "tax",
+        "quickbooks",
+        "month-end close",
+        "internal controls",
+        "cpa",
+        "financial statements"
+      ],
+      "examples": [
+        "Audit Intern",
+        "Staff Accountant"
+      ]
+    },
+    {
+      "id": "risk",
+      "label": "Risk, compliance and fraud",
+      "group": "Finance",
+      "title": "risk|compliance|fraud|aml|kyc|trust (and|&) safety|regulatory|credit analyst|underwrit",
+      "kw": [
+        "risk",
+        "compliance",
+        "regulatory",
+        "aml",
+        "kyc",
+        "fraud",
+        "controls",
+        "investigations",
+        "policy",
+        "audit",
+        "credit",
+        "sox",
+        "monitoring"
+      ],
+      "examples": [
+        "Risk Analyst Intern",
+        "Trust & Safety Analyst"
+      ]
+    },
+    {
+      "id": "insurance",
+      "label": "Insurance and actuarial",
+      "group": "Finance",
+      "title": "actuar|insurance|claims|underwriter|adjuster",
+      "kw": [
+        "underwriting",
+        "claims",
+        "actuarial",
+        "policyholders",
+        "premiums",
+        "loss",
+        "exposure",
+        "reserving",
+        "soa",
+        "cas"
+      ],
+      "examples": [
+        "Actuarial Intern",
+        "Claims Adjuster"
+      ]
+    },
+    {
+      "id": "marketing",
+      "label": "Marketing",
+      "group": "Marketing and sales",
+      "title": "marketing|brand|growth|seo|sem|digital media|social media|content (strategist|marketing)|campaign|demand generation",
+      "kw": [
+        "campaigns",
+        "seo",
+        "social media",
+        "content",
+        "brand",
+        "google analytics",
+        "email marketing",
+        "conversion",
+        "audience",
+        "hubspot",
+        "paid media",
+        "market research"
+      ],
+      "examples": [
+        "Marketing Intern",
+        "Digital Marketing Coordinator"
+      ]
+    },
+    {
+      "id": "communications",
+      "label": "Communications and PR",
+      "group": "Marketing and sales",
+      "title": "communications|public relations|\\bpr\\b|media relations|copywriter|writer|editor|journalis|content writer",
+      "kw": [
+        "press releases",
+        "media",
+        "writing",
+        "editing",
+        "storytelling",
+        "messaging",
+        "publications",
+        "copy",
+        "ap style",
+        "interviews",
+        "newsletters"
+      ],
+      "examples": [
+        "Communications Intern",
+        "Public Relations Assistant"
+      ]
+    },
+    {
+      "id": "sales",
+      "label": "Sales and business development",
+      "group": "Marketing and sales",
+      "title": "sales|account executive|business development|\\bbdr\\b|\\bsdr\\b|account manager|partnerships",
+      "kw": [
+        "quota",
+        "pipeline",
+        "crm",
+        "salesforce",
+        "prospecting",
+        "cold calls",
+        "closing",
+        "accounts",
+        "revenue",
+        "negotiation",
+        "leads",
+        "relationships"
+      ],
+      "examples": [
+        "Sales Development Representative",
+        "Account Executive"
+      ]
+    },
+    {
+      "id": "customer_success",
+      "label": "Customer success and support",
+      "group": "Marketing and sales",
+      "title": "customer (success|support|service|experience)|client services|support specialist|call center",
+      "kw": [
+        "customers",
+        "onboarding",
+        "retention",
+        "tickets",
+        "zendesk",
+        "satisfaction",
+        "escalations",
+        "renewals",
+        "csat",
+        "support"
+      ],
+      "examples": [
+        "Customer Success Associate",
+        "Customer Support Specialist"
+      ]
+    },
+    {
+      "id": "hr",
+      "label": "HR and recruiting",
+      "group": "People",
+      "title": "human resources|\\bhr\\b|recruit|talent acquisition|people (operations|partner|analytics)|compensation|benefits|hris",
+      "kw": [
+        "recruiting",
+        "interviews",
+        "onboarding",
+        "employee relations",
+        "hris",
+        "workday",
+        "benefits",
+        "compensation",
+        "talent",
+        "people analytics",
+        "sourcing candidates"
+      ],
+      "examples": [
+        "Human Resources Intern",
+        "Talent Acquisition Coordinator"
+      ]
+    },
+    {
+      "id": "mech_eng",
+      "label": "Mechanical and manufacturing engineering",
+      "group": "Engineering",
+      "title": "mechanical engineer|manufacturing engineer|design engineer|product engineer|process engineer|industrial engineer|quality engineer",
+      "kw": [
+        "cad",
+        "solidworks",
+        "autocad",
+        "gd&t",
+        "fea",
+        "prototyping",
+        "manufacturing",
+        "tolerances",
+        "lean",
+        "root cause",
+        "machining",
+        "ansys"
+      ],
+      "examples": [
+        "Mechanical Engineering Intern",
+        "Manufacturing Engineer"
+      ]
+    },
+    {
+      "id": "elec_eng",
+      "label": "Electrical and hardware engineering",
+      "group": "Engineering",
+      "title": "electrical engineer|hardware engineer|embedded|firmware|electronics|controls engineer|rf engineer|asic|fpga",
+      "kw": [
+        "circuits",
+        "pcb",
+        "embedded",
+        "firmware",
+        "matlab",
+        "verilog",
+        "fpga",
+        "microcontrollers",
+        "oscilloscope",
+        "signal processing",
+        "plc"
+      ],
+      "examples": [
+        "Electrical Engineering Intern",
+        "Embedded Firmware Engineer"
+      ]
+    },
+    {
+      "id": "civil_eng",
+      "label": "Civil, structural and environmental engineering",
+      "group": "Engineering",
+      "title": "civil engineer|structural|environmental engineer|geotechnical|transportation engineer|water resources|construction (engineer|manager)",
+      "kw": [
+        "autocad",
+        "civil 3d",
+        "structural analysis",
+        "site plans",
+        "permits",
+        "construction",
+        "surveying",
+        "stormwater",
+        "revit",
+        "inspections",
+        "eit"
+      ],
+      "examples": [
+        "Civil Engineering Intern",
+        "Structural Engineer"
+      ]
+    },
+    {
+      "id": "chem_bio_eng",
+      "label": "Chemical, biomedical and materials engineering",
+      "group": "Engineering",
+      "title": "chemical engineer|biomedical engineer|bioengineer|materials engineer|process development",
+      "kw": [
+        "process",
+        "lab",
+        "materials",
+        "biocompatibility",
+        "fda",
+        "gmp",
+        "scale-up",
+        "unit operations",
+        "medical devices",
+        "characterization"
+      ],
+      "examples": [
+        "Chemical Engineering Co-op",
+        "Biomedical Engineer"
+      ]
+    },
+    {
+      "id": "aero",
+      "label": "Aerospace and automotive",
+      "group": "Engineering",
+      "title": "aerospace|aeronautic|propulsion|avionics|automotive|vehicle|flight",
+      "kw": [
+        "aerodynamics",
+        "propulsion",
+        "flight",
+        "vehicle",
+        "cfd",
+        "structures",
+        "simulink",
+        "testing",
+        "faa",
+        "powertrain"
+      ],
+      "examples": [
+        "Aerospace Engineering Intern",
+        "Propulsion Engineer"
+      ]
+    },
+    {
+      "id": "science",
+      "label": "Lab science and research",
+      "group": "Science and research",
+      "title": "(?<!(ux|user|market|survey|social) )research (assistant|associate|scientist|intern)|lab (technician|assistant)|chemist|biologist|scientist|laboratory",
+      "kw": [
+        "experiments",
+        "lab",
+        "pcr",
+        "assays",
+        "protocols",
+        "data analysis",
+        "publications",
+        "cell culture",
+        "microscopy",
+        "hplc",
+        "literature review"
+      ],
+      "examples": [
+        "Research Assistant",
+        "Laboratory Technician"
+      ]
+    },
+    {
+      "id": "clinical_research",
+      "label": "Clinical research and public health",
+      "group": "Science and research",
+      "title": "clinical research|clinical trial|crc|public health|epidemiolog|health (policy|analyst)|biostatistic",
+      "kw": [
+        "irb",
+        "clinical trials",
+        "protocols",
+        "patients",
+        "consent",
+        "epidemiology",
+        "public health",
+        "redcap",
+        "biostatistics",
+        "community health"
+      ],
+      "examples": [
+        "Clinical Research Coordinator",
+        "Public Health Intern"
+      ]
+    },
+    {
+      "id": "nursing",
+      "label": "Nursing and patient care",
+      "group": "Healthcare",
+      "title": "nurse|\\brn\\b|\\blpn\\b|\\bcna\\b|patient care|nursing",
+      "kw": [
+        "patient care",
+        "vital signs",
+        "bls",
+        "acls",
+        "charting",
+        "ehr",
+        "epic",
+        "medication administration",
+        "clinical rotations",
+        "nclex"
+      ],
+      "examples": [
+        "Registered Nurse",
+        "Nursing Assistant (CNA)"
+      ]
+    },
+    {
+      "id": "clinical",
+      "label": "Clinical and allied health",
+      "group": "Healthcare",
+      "title": "medical assistant|physician|therapist|pharmac|dental|emt|paramedic|scribe|technologist|radiolog|phlebotom|dietitian|occupational|physical therap|speech",
+      "kw": [
+        "patients",
+        "clinical",
+        "hipaa",
+        "ehr",
+        "cpr",
+        "treatment",
+        "diagnosis",
+        "shadowing",
+        "pharmacy",
+        "medical terminology"
+      ],
+      "examples": [
+        "Medical Assistant",
+        "Pharmacy Technician"
+      ]
+    },
+    {
+      "id": "healthcare_admin",
+      "label": "Healthcare administration",
+      "group": "Healthcare",
+      "title": "healthcare (administration|operations|analyst)|hospital administration|medical (billing|coding)|revenue cycle|practice manager",
+      "kw": [
+        "revenue cycle",
+        "billing",
+        "coding",
+        "icd-10",
+        "hipaa",
+        "scheduling",
+        "patient experience",
+        "healthcare operations",
+        "medicaid",
+        "medicare"
+      ],
+      "examples": [
+        "Medical Billing Specialist",
+        "Revenue Cycle Analyst"
+      ]
+    },
+    {
+      "id": "teaching",
+      "label": "Teaching and tutoring",
+      "group": "Education",
+      "title": "teacher|teaching|tutor|instructor|educator|paraprofessional|substitute|\\bta\\b|professor|lecturer",
+      "kw": [
+        "lesson plans",
+        "curriculum",
+        "classroom",
+        "students",
+        "instruction",
+        "assessment",
+        "differentiated",
+        "tutoring",
+        "grading",
+        "iep"
+      ],
+      "examples": [
+        "5th Grade Teacher",
+        "Math Tutor"
+      ]
+    },
+    {
+      "id": "education_admin",
+      "label": "Education administration and student services",
+      "group": "Education",
+      "title": "admissions|academic advis|student (affairs|services|success)|residence|career (coach|advisor)|program coordinator.*(education|student)",
+      "kw": [
+        "students",
+        "advising",
+        "admissions",
+        "programming",
+        "events",
+        "outreach",
+        "retention",
+        "higher education",
+        "orientation"
+      ],
+      "examples": [
+        "Admissions Counselor",
+        "Academic Advisor"
+      ]
+    },
+    {
+      "id": "legal",
+      "label": "Legal",
+      "group": "Law and policy",
+      "title": "paralegal|legal (assistant|intern|analyst)|law clerk|attorney|counsel|contracts (manager|specialist)",
+      "kw": [
+        "legal research",
+        "westlaw",
+        "lexisnexis",
+        "contracts",
+        "litigation",
+        "briefs",
+        "discovery",
+        "compliance",
+        "drafting",
+        "case files"
+      ],
+      "examples": [
+        "Paralegal",
+        "Legal Intern"
+      ]
+    },
+    {
+      "id": "policy",
+      "label": "Government, policy and nonprofit",
+      "group": "Law and policy",
+      "title": "policy|government|legislative|public (affairs|sector)|program (associate|analyst)|grants|nonprofit|advocacy|fellow",
+      "kw": [
+        "policy",
+        "legislation",
+        "grants",
+        "advocacy",
+        "community",
+        "nonprofit",
+        "public sector",
+        "research",
+        "stakeholders",
+        "program evaluation",
+        "outreach"
+      ],
+      "examples": [
+        "Policy Analyst Intern",
+        "Legislative Assistant"
+      ]
+    },
+    {
+      "id": "social_services",
+      "label": "Social work and counseling",
+      "group": "Community",
+      "title": "social work|case manager|counselor|caseworker|behavioral|mental health|youth (worker|program)",
+      "kw": [
+        "case management",
+        "clients",
+        "counseling",
+        "crisis",
+        "assessments",
+        "community resources",
+        "advocacy",
+        "mental health",
+        "intake"
+      ],
+      "examples": [
+        "Case Manager",
+        "Youth Program Counselor"
+      ]
+    },
+    {
+      "id": "creative",
+      "label": "Creative, media and production",
+      "group": "Creative",
+      "title": "video|producer|production assistant|photograph|animator|motion|editor.*(video|film)|art director|creative|film|music|audio",
+      "kw": [
+        "premiere",
+        "after effects",
+        "final cut",
+        "storyboards",
+        "production",
+        "editing",
+        "photography",
+        "animation",
+        "creative direction",
+        "portfolio"
+      ],
+      "examples": [
+        "Video Editor",
+        "Production Assistant"
+      ]
+    },
+    {
+      "id": "architecture",
+      "label": "Architecture and interior design",
+      "group": "Creative",
+      "title": "architect(?!ure engineer)|architectural|interior design|urban planning|landscape",
+      "kw": [
+        "revit",
+        "autocad",
+        "rhino",
+        "sketchup",
+        "drawings",
+        "design development",
+        "renderings",
+        "zoning",
+        "models",
+        "site analysis"
+      ],
+      "examples": [
+        "Architectural Intern",
+        "Interior Design Assistant"
+      ]
+    },
+    {
+      "id": "hospitality",
+      "label": "Hospitality, food and retail",
+      "group": "Service",
+      "title": "hospitality|hotel|restaurant|server|barista|retail|store (manager|associate)|cashier|front desk|event (coordinator|planner)|guest",
+      "kw": [
+        "customers",
+        "guests",
+        "point of sale",
+        "cash handling",
+        "merchandising",
+        "events",
+        "service",
+        "inventory",
+        "food safety",
+        "scheduling"
+      ],
+      "examples": [
+        "Barista",
+        "Front Desk Agent"
+      ]
+    },
+    {
+      "id": "real_estate",
+      "label": "Real estate and property",
+      "group": "Business",
+      "title": "real estate|property (manager|management)|leasing|acquisitions analyst|appraiser|development associate",
+      "kw": [
+        "leasing",
+        "tenants",
+        "properties",
+        "underwriting",
+        "argus",
+        "acquisitions",
+        "market analysis",
+        "appraisal",
+        "development"
+      ],
+      "examples": [
+        "Real Estate Analyst",
+        "Leasing Consultant"
+      ]
+    },
+    {
+      "id": "trades",
+      "label": "Skilled trades and technicians",
+      "group": "Trades",
+      "title": "electrician|plumber|hvac|welder|mechanic|technician|carpenter|machinist|apprentice|maintenance",
+      "kw": [
+        "repairs",
+        "installation",
+        "maintenance",
+        "blueprints",
+        "osha",
+        "tools",
+        "troubleshooting",
+        "safety",
+        "certification",
+        "equipment"
+      ],
+      "examples": [
+        "Electrician Apprentice",
+        "HVAC Technician"
+      ]
+    },
+    {
+      "id": "energy",
+      "label": "Energy and sustainability",
+      "group": "Engineering",
+      "title": "energy|sustainab|renewable|solar|climate|environmental (analyst|scientist|specialist)|esg|utilities",
+      "kw": [
+        "renewable",
+        "solar",
+        "energy",
+        "sustainability",
+        "emissions",
+        "esg",
+        "climate",
+        "utilities",
+        "carbon",
+        "environmental"
+      ],
+      "examples": [
+        "Sustainability Intern",
+        "Solar Project Analyst"
+      ]
+    },
+    {
+      "id": "military",
+      "label": "Defense and public safety",
+      "group": "Law and policy",
+      "title": "defense|intelligence analyst|law enforcement|police|firefight|security officer|emergency management",
+      "kw": [
+        "clearance",
+        "intelligence",
+        "security",
+        "emergency",
+        "public safety",
+        "operations",
+        "dod",
+        "investigations",
+        "patrol"
+      ],
+      "examples": [
+        "Intelligence Analyst",
+        "Emergency Management Intern"
+      ]
+    },
+    {
+      "id": "admin",
+      "label": "Administrative and office support",
+      "group": "Business",
+      "title": "administrative|office (manager|assistant|coordinator)|executive assistant|receptionist|clerk|data entry|secretary",
+      "kw": [
+        "scheduling",
+        "calendars",
+        "data entry",
+        "filing",
+        "microsoft office",
+        "correspondence",
+        "travel",
+        "office",
+        "phones",
+        "records"
+      ],
+      "examples": [
+        "Administrative Assistant",
+        "Executive Assistant"
+      ]
+    },
+    {
+      "id": "research_social",
+      "label": "Social science and UX research",
+      "group": "Science and research",
+      "title": "(ux|user|market|survey|social) research|research analyst|economist|psycholog|sociolog|policy research",
+      "kw": [
+        "surveys",
+        "interviews",
+        "qualitative",
+        "quantitative",
+        "stata",
+        "spss",
+        "regression",
+        "focus groups",
+        "research design",
+        "literature"
+      ],
+      "examples": [
+        "UX Research Intern",
+        "Market Research Analyst"
+      ]
+    }
+  ]
+}

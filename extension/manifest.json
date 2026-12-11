@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Job Autofill (local)",
-  "version": "1.7.2",
-  "description": "Fills standing answers and attaches the right resume variant on ATS application forms. Local only; never submits.",
+  "version": "1.9.0",
+  "description": "Fills job applications from your own profile, attaches the right resume, tracks what you applied to and learns new answers. Optional AI drafting with your own key. Never submits.",
   "permissions": [
     "activeTab",
     "scripting",
-    "storage"
+    "storage",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "*://*.greenhouse.io/*",
@@ -32,7 +33,8 @@
     "*://*.eightfold.ai/*",
     "*://*.joinhandshake.com/*",
     "https://*/*",
-    "http://127.0.0.1/*"
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -134,5 +136,6 @@
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  }
+  },
+  "options_page": "apps.html"
 }

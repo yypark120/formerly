@@ -1,83 +1,96 @@
 # Job Autofill
 
-A local Chrome extension that fills internship and job applications from a profile you keep on your own machine. It attaches the resume variant that fits the role and tracks what is still left for you. It never submits, and it makes no network calls except to an optional bridge on `127.0.0.1`.
+A Chrome extension that fills job and internship applications from a profile stored in your browser. It attaches the resume that fits each posting, logs what you applied to, warns you before you apply to the same job twice, and learns answers to new questions. It never clicks submit. AI drafting is optional and off by default.
 
-It works on Greenhouse, Lever, Ashby, Workday, iCIMS, SuccessFactors, Taleo, SmartRecruiters, Jobvite, Workable and most plain HTML forms.
-
-## Features
-
-- Fills the answers you give the same way on every form: name, contact details, address, education, work authorization, start date, EEO questions and similar fields. Values come from `profile.json`. Label-matching rules handle text inputs, selects, radio groups, checkboxes and the React dropdowns most ATS sites use.
-- Attaches the resume variant that fits the role. Rules in `routing.json` match the job title first, then verbs in the posting. You can override the choice before filling or switch it afterwards.
-- Opens a panel on the page that lists the fields still needing you, required ones first. Items turn green as you fill them, and clicking one scrolls to its field. The panel also has **Next field** (⌥⇧N); **Fill again**, which refills empty fields and re-attaches a removed resume; **Check fields**, which reads every filled field back from the page and lists required fields that are still empty; and **Undo**.
-- Fills matching essay prompts from essays you've approved in the profile's `answer_bank`, when the answer fits the length limit. Prompts about conflict, failure, mistakes or criticism never get a stock answer.
-- Optionally, drafts the remaining open questions with Claude. The bridge in `bridge/` is a small MCP server. When you click **Draft with Claude** on an open question, the question and posting text go to the bridge. Claude Code reads them, drafts from your own evidence file, and the draft appears in the panel. Nothing is inserted until you click **Insert**.
-
-It never clicks Submit, presses Enter in a form (except on Workday's search box), or touches passwords, CAPTCHAs or account creation.
+It works on Greenhouse, Lever, Ashby, Workday, iCIMS, SuccessFactors, Taleo, Oracle, SmartRecruiters, Workable, Jobvite, BambooHR, Breezy, JazzHR, Eightfold, Paylocity, Dayforce, Rippling and Handshake, and on most plain HTML application forms on company career sites.
 
 ## Install
 
-1. Clone the repo, then copy `extension/profile.example.json` to `extension/profile.json` and fill in your own values. `profile.json` is git-ignored.
-2. Put your resume PDFs in `extension/resumes/` with the names `profile.json` points to. That folder is git-ignored too.
-3. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
-4. Pin **Job Autofill** from the extensions menu.
+1. Download or clone this repository.
+2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
+3. A setup screen opens. It takes about three minutes:
+   - **Upload your resume.** The PDF is read on your computer (with a bundled copy of pdf.js) and fills in your contact details, education and work history. Check each field and fix anything it got wrong.
+   - **What a resume doesn't say.** Address, work authorization, sponsorship, availability, and the voluntary self-identification questions (gender, race, veteran and disability status, and others). Each self-ID question defaults to "I don't wish to answer".
+   - **Your data.** How storage works (see Privacy below).
+   - **AI drafting, optional.** Pick the AI you use, or none, and follow the steps shown for it.
+4. Pin the extension from Chrome's extensions menu.
 
-After you edit the profile, the rules or the PDFs, click the reload icon on the extension's card.
+To see the setup again, click **Setup guide** at the top of the extension's page, or in the toolbar launcher.
 
-## Use
+## Using it
 
-- **On a job application**, click the **Fill form** button at the bottom right, or press **⌥⇧F**. The button appears by itself on the ATS hosts in the manifest (Greenhouse, Lever, Ashby, Workday, iCIMS and others) once the form has at least three fields. On other HTTPS sites it appears only when the URL or title mentions jobs, careers or applying and the form has an email field plus a resume upload or application wording. Login pages never get it. Turn off the second case with **Also on company career sites** in the launcher.
-- **Where the button doesn't appear**, click the toolbar icon. It opens a launcher on the page that shows the detected job, the resume it picked, a **Fill form** button and the theme switch (Auto · Light · Dark). While the launcher is open, the on-page **Fill form** button hides and an open panel minimizes; both come back when you close it.
-- **After a fill**, work through **Needs you** in the panel, run **Check fields**, then submit the form yourself. To use a different resume, pick it from **Resume** in the panel. On Greenhouse, Lever, Ashby and similar forms the extension removes the current file and attaches the new one; the panel shows which variant is attached. If it can't find the site's remove button, it asks you to remove the file and attaches your pick once you do. It never attaches a file you didn't ask for. Closing the panel brings the **Fill form** button back.
-- **To change the shortcuts**, go to `chrome://extensions/shortcuts`.
+- **Fill a form.** On an application, click **Fill form** at the bottom right or press **⌥⇧F**. On a page where the button doesn't show, click the toolbar icon. The panel lists what still needs you, required fields first; **⌥⇧N** jumps to the next one. **Check fields** reads every answer back from the page before you submit.
+- **Multi-page applications.** On Workday, iCIMS, Taleo and similar sites, each new step is filled when it loads. Repeating sections such as "Add work experience" and "Add education" are filled from the work history in your profile.
+- **Resumes.** Add one resume or several in the **Profile** tab. For each posting, the extension compares the job title and posting text with each resume's text and with the role families it belongs to, and attaches the closest match. "Use for" keywords that appear in a job title win outright, and a **Default resume** covers postings that match nothing. You can switch resumes in the panel at any time.
+- **Saved answers.** When you type an answer to a question the extension didn't know, leave **Remember this answer** checked and it fills the same question next time. Answers that name a company are reused only for that company. Edit or delete them in **Saved answers**.
+- **Applications log.** Each form you fill is logged with the company, job title, link, date and the resume attached. When you submit, the log keeps the answers you sent and marks the application submitted once the confirmation page appears. Before you fill a job you've already applied to, or another job at the same company, the panel says so. Export the log as CSV or JSON, or import past applications so duplicate checks include them.
+- **Cover letters.** Write a template once in Settings with placeholders such as `{company}` and `{title}`. On a cover-letter field, **Use template** inserts it, or attaches it as a PDF named after you and the company when the field is a file upload.
 
-## Drafting with Claude (optional)
+## AI drafting (optional)
 
-The bridge is a dependency-free Node script. It runs as an MCP server over stdio for Claude Code. It also serves HTTP on `127.0.0.1:8770`, which only the extension may call.
+With drafting on, open questions and cover letters get a **Draft** button. A draft uses only the facts you give it in Settings (your resume text works) and waits for you to click **Insert**.
 
-```sh
-claude mcp add job-autofill -e JOB_AUTOFILL_EVIDENCE=$HOME/path/to/evidence.md -- node /path/to/job-autofill/bridge/server.mjs
-```
+Supported tools, each with its own steps in setup:
 
-`evidence.md` is any Markdown file of facts Claude may draft from: your experience, numbers and short stories. Then:
+| Tool | Where drafts go | Notes |
+|---|---|---|
+| Claude | Anthropic | Needs a Claude Console API key; a Claude.ai Pro or Max plan doesn't include API use. Defaults to Claude Opus 5.5. If the model declines a request, the API retries it on another Claude model. |
+| ChatGPT / OpenAI | OpenAI | Needs an OpenAI Platform API key; ChatGPT Plus doesn't include API use. |
+| Gemini | Google | API key from Google AI Studio. |
+| Ollama, LM Studio | Your computer | Free and offline. Drafts are slower and plainer than from the cloud tools; how much depends on your hardware. |
+| OpenRouter, or any OpenAI-compatible server | That service | Enter its base URL, key and model. |
 
-1. In the panel, click **Draft with Claude** on a question, or **Draft all**.
-2. In Claude Code, say "draft my autofill answers." Claude calls `list_pending_drafts`, writes each answer, and calls `submit_draft`. If a question needs facts that aren't on file, it calls `decline_draft` with a note.
-3. Each draft appears in the panel with **Insert**, **Redo** and **Dismiss**.
+Each draft goes through a plain-writing check. The prompt asks for direct, specific writing, and a local scan then looks for phrasing that reads as machine-written: em dashes, announced enthusiasm ("I'm thrilled to…"), stock words such as "leverage" and "robust", "not only … but also", rhetorical questions and stock closing lines. If it finds any, the extension sends one revision request naming those phrases; a clean draft costs nothing extra. The check can be turned off in Settings.
 
-The bridge runs only while a Claude Code session has it loaded. To run it on its own, use `node bridge/server.mjs --http-only`. Queued questions live in `bridge/queue.json` (git-ignored) and are pruned after three days.
+When you click **Draft** or **Draft all**, the extension sends the question, the posting text, your facts and your style notes to the tool you chose, using your own key. No other data goes to it, and with drafting off no request is made. Keys are stored in the browser's extension storage on your computer.
+
+## Privacy
+
+- Your profile, resumes, applications log, saved answers and API key are stored in Chrome's extension storage on your computer. There is no account, server, analytics or telemetry.
+- The only network requests the extension makes are to the AI tool you turn on.
+- Web pages can't read the extension's files, and a page's scripts can't start a fill or read your answers. The exception is **Allow scripts on the page to start a fill** in Settings, for browser-automation tools. It's off by default.
+- Chrome lists the extension as able to read and change data on all HTTPS sites. That access lets the button appear on company career pages. Turn off **Also on company career sites** in Settings to limit it to the job sites listed above.
+- Export your applications before uninstalling: removing the extension deletes its storage.
+
+## Advanced: profile file and folder resumes
+
+The Profile tab saves a JSON profile in the browser. **Export JSON** shows the full format, including settings the form doesn't cover: the exact wording accepted for each answer, and approved essay answers in `answer_bank` that fill matching prompts. Edit the file and load it back with **Load JSON**.
+
+You can also keep the profile and resumes in the extension folder, which suits people who manage several resume versions in files. Copy `extension/profile.example.json` to `extension/profile.json`, put PDFs in `extension/resumes/`, and list them under `resume.variants`. `routing.json` then picks between them by job title and posting wording. Both paths are git-ignored. A profile saved in the browser takes priority over the folder file.
 
 ## Files
 
 ```
 extension/
-  manifest.json        MV3 manifest
-  stub.js              small script on ATS hosts and job-like HTTPS pages: on-page button, page messages, loads the engine on demand
-  content.js           the engine: field discovery, label matching, React-safe setters, panel, launcher
-  background.js        serves the profile, rules, PDFs and font to the engine; talks to the bridge
-  fieldmap.json        label rules (regex → profile path) and per-ATS selectors
-  routing.json         title and posting-verb rules for picking a resume variant
-  profile.example.json template for profile.json
-  popup.html/.js       fallback UI for pages extensions can't run on
-  theme.js, fonts/     theme bootstrap and the Geist variable font (OFL)
-bridge/server.mjs      MCP + localhost bridge for drafting
-claude/                snippets an agent can paste into a page to run a fill or a verify and read a short report
-test/rules_test.mjs    offline tests for the label and routing rules: node test/rules_test.mjs
-test/build_harness.py  builds test/harness.js, the engine with a stand-in for the Chrome APIs, for testing on a page
+  manifest.json         MV3 manifest
+  stub.js               small script on job sites and job-like HTTPS pages: on-page button, loads the engine on demand
+  content.js            the engine: field discovery, label matching, repeating sections, panel, launcher
+  track.js              company and job detection, confirmation-page check, resume matching, cover-letter PDF writer
+  background.js         serves profile, rules and files to the engine; applications log; AI drafting
+  apps.html/.css/.js    Applications, Profile, Saved answers, Settings, and the setup screen
+  profile.js            resume parsing and the profile form
+  roles.json            role families used to match resumes to postings
+  fieldmap.json         question rules (label regex → profile answer) and per-site settings
+  routing.json          title and wording rules for folder resumes
+  profile.example.json  profile template
+  popup.html/.js        fallback for pages extensions can't run on
+  theme.js, fonts/      theme bootstrap and the Geist variable font (OFL)
+  vendor/pdfjs/         pdf.js 4.10.38 (Apache-2.0), used to read resume PDFs
+claude/                 snippets a browser-automation agent can run on a page to fill or verify (needs the automation setting)
+test/
+  rules_test.mjs        offline checks for question rules and routing: node test/rules_test.mjs
+  validate_roles.mjs    checks roles.json: node test/validate_roles.mjs
+  build_harness.py      builds a stand-alone engine for testing on a page
 ```
+
+## Contributing
+
+Adding an industry, a job site, a question or an AI provider is mostly a data change. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Design
 
-The UI is frosted glass in an ink-on-paper palette, with heavy, tightly tracked headings, small uppercase labels and split buttons. On Auto, the theme follows the page's own background rather than the system setting, because ATS forms are almost always white. With **Reduce transparency** on, the glass becomes solid.
-
-All text meets WCAG 2.1 AA (4.5:1) against the glass in both themes. The check assumes the worst case behind the glass: white, gray, saturated color or black. Field outlines meet the 3:1 non-text contrast minimum. The panel and launcher work from the keyboard, announce progress through `aria-live` regions, and turn animation off when the system asks for reduced motion.
-
-## Privacy
-
-- Your profile, resumes and answer bank stay on your machine. No `web_accessible_resources` are exposed, so web pages can't read extension files.
-- The engine loads only when a fill starts. On non-ATS pages the stub exits right away unless the URL or title looks like a job page, so most sites never see it.
-- Chrome lists the extension as able to read and change data on all HTTPS sites. That access is what lets the button appear on company career pages; uncheck **Also on company career sites** if you only want ATS hosts.
-- The bridge listens only on `127.0.0.1` and refuses requests from web-page origins.
+The interface is frosted glass in an ink-on-paper palette. On Auto, the theme follows the page's own background rather than the system setting, because application forms are almost always white. With **Reduce transparency** turned on in the system settings, the glass becomes solid. Text meets WCAG 2.1 AA contrast in both themes, the panel and launcher work from the keyboard, and animation turns off when the system asks for reduced motion.
 
 ## License
 
-MIT. The Geist font is under the SIL Open Font License 1.1.
+MIT. The Geist font is under the SIL Open Font License 1.1. pdf.js is under the Apache License 2.0.

@@ -2,8 +2,6 @@
 extension/profile.json
 extension/resumes/
 ANSWER_BANK.md
-bridge/queue.json
-bridge/queue.json.tmp
 sync_resumes.sh
 SKILL_CHANGE_PROPOSAL*.md
 NOTES.local.md

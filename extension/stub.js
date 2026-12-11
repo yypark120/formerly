@@ -34,11 +34,16 @@
     return window.__jobAutofill;
   }
 
-  // Page trigger: answer pings here; load the engine for run / verify.
-  window.addEventListener("message", (e) => {
+  // Page trigger for browser-automation tools: answer pings here; load the engine for run / verify.
+  // Off unless the user turns on "Allow automation" in Settings: any script on a page can post these messages,
+  // and a run's reply carries the filled values.
+  window.addEventListener("message", async (e) => {
     const d = e.data;
-    if (!d || typeof d !== "object" || !d.__jobAutofill) return;
+    if (!d || typeof d !== "object" || !d.__jobAutofill || d.__jobAutofill === "result" || d.__jobAutofill === "pong") return;
     if (e.source !== window && e.source !== window.parent) return;
+    if (!extAlive()) return;
+    const { pageTrigger } = await chrome.storage.local.get({ pageTrigger: false }).catch(() => ({ pageTrigger: false }));
+    if (!pageTrigger) return;
     if (window.__jobAutofill) return window.__jobAutofill.handlePage(e);
     if (d.__jobAutofill === "ping") return (e.source || window).postMessage({ __jobAutofill: "pong", id: d.id, version: VERSION, hasForm: hasForm(), frame: isTop ? "top" : "iframe" }, "*");
     if (d.__jobAutofill === "run" || d.__jobAutofill === "verify")
@@ -80,11 +85,22 @@
   });
   // On-page button: one click fills the form. Hidden on login pages, tiny iframes, and once the panel is up.
   let pill = null, shown = false, dismissed = false, ON = false;
+  // Multi-page application systems: when the previous page of this application was filled in this tab,
+  // fill the next page as soon as its form appears. Single-page boards (Greenhouse, Lever...) don't need this.
+  const MULTI = /myworkdayjobs|myworkdaysite|workday\.com|icims|taleo|successfactors|oraclecloud|dayforcehcm|paylocity|eightfold/i;
+  let autoTried = false;
+  async function autoContinue() {
+    if (autoTried || !isTop || !MULTI.test(location.hostname)) return; autoTried = true;
+    const s = await chrome.runtime.sendMessage({ type: "session-check", host: location.hostname }).catch(() => null);
+    if (!s) return;
+    try { await (await engine()).run({ variant: s.variant }); } catch (e) {}
+  }
   // The panel hides this button while it is open and shows it again when closed.
   window.__jobAutofillPill = { show: () => { if (ON) showPill(); }, hide: (animate) => { if (!pill) return; const p = pill; pill = null; const b = p.shadowRoot.querySelector(".b"); if (animate && b && !matchMedia("(prefers-reduced-motion: reduce)").matches) { b.classList.add("out"); setTimeout(() => p.remove(), 180); } else p.remove(); } };
   function showPill() {
     if (pill || dismissed || document.getElementById("job-autofill-panel") || innerWidth < 360 || innerHeight < 300 || isLogin() || !hasForm()) return;
     shown = true;
+    autoContinue();
     pill = document.createElement("div"); pill.id = "job-autofill-pill";
     const sh = pill.attachShadow({ mode: "open" });
     sh.innerHTML = `<style>
