@@ -6,7 +6,9 @@ async function config() {
   if (!cache) {
     // A profile loaded in Settings wins over profile.json in the folder (so nobody has to edit extension files).
     const { profileOverride } = await chrome.storage.local.get({ profileOverride: null });
-    cache = { profile: profileOverride || await load("profile.json").catch(() => load("profile.example.json")), fieldmap: await load("fieldmap.json"), routing: await load("routing.json"), roles: await load("roles.json").catch(() => ({ families: [] })) };
+    // Without a saved profile or a folder profile.json, use none: the example profile's made-up values must
+    // never be typed into someone's real application.
+    cache = { profile: profileOverride || await load("profile.json").catch(async () => ({ ...(await load("profile.example.json")), identity: {}, address: {}, location: {}, education: {}, experience: [], _blank: true })), fieldmap: await load("fieldmap.json"), routing: await load("routing.json"), roles: await load("roles.json").catch(() => ({ families: [] })) };
     // Resumes uploaded in the Profile tab join the profile's resume list; with no folder resumes they are the list.
     const { resumeLib, resumeDefault } = await chrome.storage.local.get({ resumeLib: [], resumeDefault: "" });
     if (resumeLib.length) {
@@ -120,7 +122,8 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
 });
 
 // ---------- drafting (optional; off until the user adds a key in Settings) ----------
-// One request per question, straight from this service worker to the provider the user picked.
+// One request per question, to the free model the user picked: Chrome's built-in model, a local server
+// (Ollama, LM Studio) or an OpenAI-compatible endpoint such as Gemini's free tier.
 // Only the question, the posting text and the user's own facts are sent.
 const DRAFT_RULES = `You draft answers for the user's job application. Write in the first person as the user.
 Use only facts from the user's FACTS below. Never invent employers, titles, dates, numbers, tools or outcomes.
@@ -149,24 +152,26 @@ async function plainPass(ai, ask, text) {
   const hits = tics(text); if (!hits.length) return { text, fixed: 0 };
   const fix = `${ask}\n\nDRAFT:\n${text}\n\nRevise the draft. Fix only these problems and leave the rest alone:\n${hits.map((h) => `- "${h.q}" (${h.why})`).join("\n")}\nKeep every fact, the meaning and any length limit. Output only the revised text.`;
   try {
-    const out = String((ai.provider === "openai" ? await callOpenAICompatible(ai, fix) : await callAnthropic(ai, fix)) || "").trim();
+    const out = String((await callModel(ai, fix)) || "").trim();
     if (!out || /^NEEDS_YOU:/m.test(out)) return { text, fixed: 0 };
     return { text: out, fixed: hits.length - tics(out).length > 0 ? hits.length - tics(out).length : 0 };
   } catch (e) { return { text, fixed: 0 }; }
 }
 async function draft(item, ctx) {
   const { ai = {} } = await chrome.storage.local.get({ ai: {} });
-  if (!ai.enabled || (!ai.key && ai.provider !== "openai")) return { error: "setup" };
+  if (!ai.enabled || !["builtin", "openai"].includes(ai.provider) || (ai.tool === "gemini" && !ai.key)) return { error: "setup" };
+  // The built-in model has a small context window, so it gets shorter excerpts.
+  const small = ai.provider === "builtin";
   if (!String(ai.facts || "").trim()) return { error: "add your facts in Settings first, so drafts have something true to draw on" };
   const lim = item.limit || {};
   const ask = [
-    `FACTS (the only source of truth):\n${String(ai.facts).slice(0, 30000)}`,
-    ai.style ? `WRITING STYLE (match it):\n${String(ai.style).slice(0, 4000)}` : "",
-    `JOB: ${ctx.job_title || ""}${ctx.company ? " at " + ctx.company : ""}\nPOSTING (excerpt):\n${String(ctx.posting || "").slice(0, 8000)}`,
+    `FACTS (the only source of truth):\n${String(ai.facts).slice(0, small ? 5000 : 30000)}`,
+    ai.style ? `WRITING STYLE (match it):\n${String(ai.style).slice(0, small ? 800 : 4000)}` : "",
+    `JOB: ${ctx.job_title || ""}${ctx.company ? " at " + ctx.company : ""}\nPOSTING (excerpt):\n${String(ctx.posting || "").slice(0, small ? 2000 : 8000)}`,
     item.kind === "cover_letter" ? COVER_RULES : `QUESTION (${item.field}): ${item.question}${lim.words ? `\nLimit: ${lim.words} words.` : ""}${lim.chars ? `\nLimit: ${lim.chars} characters.` : ""}`,
   ].filter(Boolean).join("\n\n");
   let text;
-  try { text = ai.provider === "openai" ? await callOpenAICompatible(ai, ask) : await callAnthropic(ai, ask); }
+  try { text = await callModel(ai, ask); }
   catch (e) { return { error: String(e.message || e).slice(0, 200) }; }
   text = String(text || "").trim();
   const m = text.match(/^NEEDS_YOU:\s*(.*)$/m);
@@ -180,17 +185,15 @@ async function draft(item, ctx) {
   return { text };
 }
 const timed = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
-async function callAnthropic(ai, ask) {
-  const model = ai.model || "claude-opus-5-5";
-  const body = { model, max_tokens: 4000, system: DRAFT_RULES, messages: [{ role: "user", content: ask }], output_config: { effort: ai.effort || "low" } };
-  const headers = { "content-type": "application/json", "x-api-key": ai.key, "anthropic-version": "2026-10-21", "anthropic-dangerous-direct-browser-access": "true" };
-  // If the model declines on a safety classifier, let the API retry on a fallback model (current Opus/Sonnet/Fable only).
-  if (/^claude-(opus-5|sonnet-5-5|fable-5)/.test(model)) { headers["anthropic-beta"] = "server-side-fallback-2026-07-01"; body.fallbacks = "default"; }
-  const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers, body: JSON.stringify(body), signal: timed(90000) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((j.error && j.error.message) || "Anthropic API HTTP " + r.status);
-  if (j.stop_reason === "refusal") return "NEEDS_YOU: the model declined this question";
-  return (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+const callModel = (ai, ask) => (ai.provider === "builtin" ? callBuiltin(ask) : callOpenAICompatible(ai, ask));
+// Chrome's built-in model (Prompt API) is exposed to documents, not to this service worker, so it runs in an
+// offscreen document.
+async function callBuiltin(ask) {
+  if (!(await chrome.offscreen.hasDocument().catch(() => false)))
+    await chrome.offscreen.createDocument({ url: "offscreen.html", reasons: ["DOM_PARSER"], justification: "Run Chrome's built-in language model (Prompt API), which is only available to documents." }).catch((e) => { if (!/single offscreen/i.test(String(e))) throw e; });
+  const r = await chrome.runtime.sendMessage({ type: "ja-offscreen-prompt", system: DRAFT_RULES, ask });
+  if (!r || r.error) throw new Error((r && r.error) || "the built-in model didn't answer");
+  return r.text;
 }
 async function callOpenAICompatible(ai, ask) {
   const base = String(ai.base || "http://localhost:11434/v1").replace(/\/$/, "");
@@ -223,7 +226,9 @@ chrome.commands.onCommand.addListener(async (cmd) => {
 // After an install, update or reload, scripts already running in open tabs are cut off from the
 // extension, so their buttons stop working. Put a fresh stub into every open tab the manifest covers.
 chrome.runtime.onInstalled.addListener(async (d) => {
-  if (d.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("apps.html#setup") });
+  // First install, or an update for someone who never finished setup: open the setup screen.
+  const { setupDone } = await chrome.storage.local.get({ setupDone: false });
+  if (d.reason === "install" || (d.reason === "update" && !setupDone)) chrome.tabs.create({ url: chrome.runtime.getURL("apps.html#setup") });
   const tabs = await chrome.tabs.query({ url: ["https://*/*"] });
   for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ["stub.js"] }).catch(() => {});
 });

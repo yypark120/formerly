@@ -1,6 +1,8 @@
-# Job Autofill
+# Formerly
 
-A Chrome extension that fills job and internship applications from a profile stored in your browser. It attaches the resume that fits each posting, logs what you applied to, warns you before you apply to the same job twice, and learns answers to new questions. It never clicks submit. AI drafting is optional and off by default.
+<img src="extension/icons/icon128.png" width="64" alt="">
+
+A Chrome extension that fills job and internship applications from a profile stored in your browser. It attaches the resume that fits each posting, logs what you applied to, warns you before you apply to the same job twice, and learns answers to new questions. It never clicks submit. AI drafting is optional, free and off by default.
 
 It works on Greenhouse, Lever, Ashby, Workday, iCIMS, SuccessFactors, Taleo, Oracle, SmartRecruiters, Workable, Jobvite, BambooHR, Breezy, JazzHR, Eightfold, Paylocity, Dayforce, Rippling and Handshake, and on most plain HTML application forms on company career sites.
 
@@ -9,10 +11,10 @@ It works on Greenhouse, Lever, Ashby, Workday, iCIMS, SuccessFactors, Taleo, Ora
 1. Download or clone this repository.
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
 3. A setup screen opens. It takes about three minutes:
-   - **Upload your resume.** The PDF is read on your computer (with a bundled copy of pdf.js) and fills in your contact details, education and work history. Check each field and fix anything it got wrong.
+   - **Upload your resume.** The PDF or Word file is read on your computer (PDFs with a bundled copy of pdf.js) and fills in your contact details, education and work history. Check each field and fix anything it got wrong.
    - **What a resume doesn't say.** Address, work authorization, sponsorship, availability, and the voluntary self-identification questions (gender, race, veteran and disability status, and others). Each self-ID question defaults to "I don't wish to answer".
    - **Your data.** How storage works (see Privacy below).
-   - **AI drafting, optional.** Pick the AI you use, or none, and follow the steps shown for it.
+   - **AI drafting, optional.** Pick a free option, or none, and follow the steps shown for it.
 4. Pin the extension from Chrome's extensions menu.
 
 To see the setup again, click **Setup guide** at the top of the extension's page, or in the toolbar launcher.
@@ -26,28 +28,25 @@ To see the setup again, click **Setup guide** at the top of the extension's page
 - **Applications log.** Each form you fill is logged with the company, job title, link, date and the resume attached. When you submit, the log keeps the answers you sent and marks the application submitted once the confirmation page appears. Before you fill a job you've already applied to, or another job at the same company, the panel says so. Export the log as CSV or JSON, or import past applications so duplicate checks include them.
 - **Cover letters.** Write a template once in Settings with placeholders such as `{company}` and `{title}`. On a cover-letter field, **Use template** inserts it, or attaches it as a PDF named after you and the company when the field is a file upload.
 
-## AI drafting (optional)
+## AI drafting (optional, free)
 
-With drafting on, open questions and cover letters get a **Draft** button. A draft uses only the facts you give it in Settings (your resume text works) and waits for you to click **Insert**.
+With drafting on, open questions and cover letters get a **Draft** button. A draft uses only the facts you give it in Settings (your resume text works) and waits for you to click **Insert**. Every supported option is free:
 
-Supported tools, each with its own steps in setup:
-
-| Tool | Where drafts go | Notes |
+| Option | Where drafts are made | Notes |
 |---|---|---|
-| Claude | Anthropic | Needs a Claude Console API key; a Claude.ai Pro or Max plan doesn't include API use. Defaults to Claude Opus 5.5. If the model declines a request, the API retries it on another Claude model. |
-| ChatGPT / OpenAI | OpenAI | Needs an OpenAI Platform API key; ChatGPT Plus doesn't include API use. |
-| Gemini | Google | API key from Google AI Studio. |
-| Ollama, LM Studio | Your computer | Free and offline. Drafts are slower and plainer than from the cloud tools; how much depends on your hardware. |
-| OpenRouter, or any OpenAI-compatible server | That service | Enter its base URL, key and model. |
+| Chrome's built-in AI | Your computer | Nothing to install. Needs desktop Chrome 138 or later on a recent computer; setup shows whether yours can run it. The model is small, so drafts are short and plain. |
+| Ollama, LM Studio | Your computer | Free apps that run open models. Bigger models write better drafts and need more memory. |
+| Gemini (free tier) | Google | Free API key from Google AI Studio, within rate limits. On the free tier Google may use what you send to improve its products. |
 
-Each draft goes through a plain-writing check. The prompt asks for direct, specific writing, and a local scan then looks for phrasing that reads as machine-written: em dashes, announced enthusiasm ("I'm thrilled to…"), stock words such as "leverage" and "robust", "not only … but also", rhetorical questions and stock closing lines. If it finds any, the extension sends one revision request naming those phrases; a clean draft costs nothing extra. The check can be turned off in Settings.
+Each draft goes through a plain-writing check. The prompt asks for direct, specific writing, and a local scan then looks for phrasing that reads as machine-written: em dashes, announced enthusiasm ("I'm thrilled to…"), stock words such as "leverage" and "robust", "not only … but also", rhetorical questions and stock closing lines. If it finds any, the extension makes one revision request naming those phrases. The check can be turned off in Settings.
 
-When you click **Draft** or **Draft all**, the extension sends the question, the posting text, your facts and your style notes to the tool you chose, using your own key. No other data goes to it, and with drafting off no request is made. Keys are stored in the browser's extension storage on your computer.
+When you click **Draft** or **Draft all**, the question, the posting text, your facts and your style notes go to the option you chose. No other data goes to it, and with drafting off nothing is sent.
 
 ## Privacy
 
-- Your profile, resumes, applications log, saved answers and API key are stored in Chrome's extension storage on your computer. There is no account, server, analytics or telemetry.
-- The only network requests the extension makes are to the AI tool you turn on.
+- Your profile, resumes, applications log, saved answers and settings are stored in Chrome's extension storage on your computer. There is no account, server, analytics or telemetry.
+- The only network requests the extension makes are drafting requests to Gemini, if you pick it. The other drafting options run on your computer.
+- Until you set up a profile, the extension fills nothing: it opens setup instead.
 - Web pages can't read the extension's files, and a page's scripts can't start a fill or read your answers. The exception is **Allow scripts on the page to start a fill** in Settings, for browser-automation tools. It's off by default.
 - Chrome lists the extension as able to read and change data on all HTTPS sites. That access lets the button appear on company career pages. Turn off **Also on company career sites** in Settings to limit it to the job sites listed above.
 - Export your applications before uninstalling: removing the extension deletes its storage.
@@ -68,13 +67,14 @@ extension/
   track.js              company and job detection, confirmation-page check, resume matching, cover-letter PDF writer
   background.js         serves profile, rules and files to the engine; applications log; AI drafting
   apps.html/.css/.js    Applications, Profile, Saved answers, Settings, and the setup screen
-  profile.js            resume parsing and the profile form
+  profile.js            resume parsing (PDF and .docx) and the profile form
   roles.json            role families used to match resumes to postings
   fieldmap.json         question rules (label regex → profile answer) and per-site settings
   routing.json          title and wording rules for folder resumes
   profile.example.json  profile template
   popup.html/.js        fallback for pages extensions can't run on
   theme.js, fonts/      theme bootstrap and the Geist variable font (OFL)
+  offscreen.html/.js    hidden page that runs Chrome's built-in AI for drafts
   vendor/pdfjs/         pdf.js 4.10.38 (Apache-2.0), used to read resume PDFs
 claude/                 snippets a browser-automation agent can run on a page to fill or verify (needs the automation setting)
 test/
@@ -85,7 +85,7 @@ test/
 
 ## Contributing
 
-Adding an industry, a job site, a question or an AI provider is mostly a data change. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Adding an industry, a job site, a question or a free AI option is mostly a data change. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Design
 

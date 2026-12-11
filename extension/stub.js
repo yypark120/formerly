@@ -1,4 +1,4 @@
-// Lightweight content script. On known ATS hosts it answers pings and shows the on-page "Autofill"
+// Lightweight content script. On known ATS hosts it answers pings and shows the on-page "Formerly"
 // button when a form appears. On other https sites (company career pages) it stays silent unless the
 // URL or title looks like a job page and the form passes a stricter application check. The full
 // engine (content.js) loads only when needed.

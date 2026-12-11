@@ -1,4 +1,4 @@
-// Job Autofill engine. Runs in ATS pages (and their iframes). Local only: no network calls.
+// Formerly engine. Runs in ATS pages (and their iframes). Local only: no network calls.
 // Never clicks Submit, never presses Enter in form fields (one Workday search-box exception),
 // never touches passwords / CAPTCHAs / account creation, never writes essays.
 (() => {
@@ -441,7 +441,7 @@
     const b = atob(file.b64); const bytes = new Uint8Array(b.length);
     for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
     const dt = new DataTransfer();
-    dt.items.add(new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }));
+    dt.items.add(new File([bytes], file.name, { type: /\.docx$/i.test(file.name) ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf", lastModified: Date.now() }));
     input.files = dt.files;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -500,6 +500,10 @@
     const t0 = performance.now();
     handled = new WeakSet();
     const { profile, fieldmap: fm, routing } = await config();
+    if (profile._blank || !(profile.identity && (profile.identity.email || profile.identity.first_name))) {
+      chrome.runtime.sendMessage({ type: "open-apps", hash: "#setup" }).catch(() => {});
+      throw new Error("Set up your profile first. The setup screen just opened in a new tab.");
+    }
     if (!LEARNED) { try { LEARNED = (await chrome.runtime.sendMessage({ type: "learned-get" })) || []; } catch (e) { LEARNED = []; } }
     const ats = detectAts(fm);
     const atsCfg = fm.ats[ats] || {};
@@ -1027,7 +1031,8 @@
     return mo;
   };
   // UI font (Geist, OFL): loaded from bytes so pages can't read extension files and font-src CSP doesn't apply.
-  const loadFont = () => window.__jaFont || (window.__jaFont = chrome.runtime.sendMessage({ type: "font" }).then((r) => {
+  const loadFont = () => Promise.resolve(); // System font now; the Geist loader below is unused.
+  const loadFontGeist = () => window.__jaFont || (window.__jaFont = chrome.runtime.sendMessage({ type: "font" }).then((r) => {
     if (!r || !r.b64 || [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Autofill Sans")) return;
     const b = atob(r.b64); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
     const ff = new FontFace("Autofill Sans", u.buffer, { weight: "100 900" });
@@ -1047,76 +1052,76 @@
   }
   const UI_CSS = `
       :host{all:initial}
-      .wrap{--glass:rgba(250,248,243,.82);--glass2:rgba(255,255,255,.4);--glass3:rgba(255,255,255,.7);--edge:rgba(255,255,255,.75);--sheen:rgba(255,255,255,.5);--ink:#16130f;--ink2:#3f3c37;--ink3:#57524b;--rule:rgba(22,19,15,.12);--bad:#8a3514;--btn:#16130f;--btnfg:#f6f3ec;
-        --shadow:0 0 0 1px rgba(22,19,15,.08),0 1px 0 0 rgba(255,255,255,.6) inset,0 18px 48px -8px rgba(22,19,15,.28),0 4px 12px rgba(22,19,15,.08);
-        --blur:blur(32px) saturate(1.9);
-        --sans:"Autofill Sans","Allo",-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace;--ease:cubic-bezier(.22,1,.36,1)}
-      .wrap.dark{--glass:rgba(22,20,18,.82);--glass2:rgba(255,255,255,.06);--glass3:rgba(255,255,255,.12);--edge:rgba(255,255,255,.16);--sheen:rgba(255,255,255,.09);--ink:#f6f2ea;--ink2:#e0dace;--ink3:#cbc4b8;--rule:rgba(255,255,255,.12);--bad:#f4b08e;--btn:#f4f0e8;--btnfg:#16130f;
-        --shadow:0 0 0 1px rgba(0,0,0,.35),0 1px 0 0 rgba(255,255,255,.1) inset,0 18px 48px -8px rgba(0,0,0,.55)}
-      .p,.pill{position:fixed;right:16px;bottom:var(--ja-bottom,16px);z-index:2147483647;font:450 13.5px/1.45 var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased;
-        background:linear-gradient(150deg,var(--sheen),transparent 38%,transparent 70%,color-mix(in srgb,var(--sheen) 40%,transparent)),var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--edge);box-shadow:var(--shadow),inset 0 0 0 .5px var(--sheen)}
-      .p{width:348px;max-height:min(72vh,640px);display:flex;flex-direction:column;border-radius:18px;overflow:hidden;animation:in .4s var(--ease)}
-      @keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}}
-      .hd{display:flex;align-items:center;gap:8px;padding:13px 12px 9px 16px}.hd b{flex:1;font-size:18px;font-weight:720;letter-spacing:-.035em}
-      .tag{font:600 11px/1 var(--sans);text-transform:uppercase;letter-spacing:.09em;color:var(--ink2);background:var(--glass2);box-shadow:0 0 0 1px var(--rule);border-radius:999px;padding:5px 9px}
+      .wrap{--glass:rgba(255,255,255,.97);--glass2:rgba(118,118,128,.1);--glass3:rgba(118,118,128,.18);--edge:rgba(0,0,0,.1);--sheen:transparent;--ink:#1d1d1f;--ink2:#424245;--ink3:#6e6e73;--rule:rgba(0,0,0,.09);--bad:#c0392b;--btn:#1d1d1f;--btnfg:#fff;
+        --shadow:0 10px 30px rgba(0,0,0,.14),0 1px 3px rgba(0,0,0,.08);
+        --blur:blur(20px) saturate(1.8);
+        --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace;--ease:cubic-bezier(.2,.8,.2,1)}
+      .wrap.dark{--glass:rgba(44,44,46,.97);--glass2:rgba(118,118,128,.24);--glass3:rgba(118,118,128,.36);--edge:rgba(255,255,255,.12);--sheen:transparent;--ink:#f5f5f7;--ink2:#d1d1d6;--ink3:#aeaeb2;--rule:rgba(255,255,255,.1);--bad:#ff8a80;--btn:#f5f5f7;--btnfg:#1c1c1e;
+        --shadow:0 10px 30px rgba(0,0,0,.45),0 1px 3px rgba(0,0,0,.3)}
+      .p,.pill{position:fixed;right:16px;bottom:var(--ja-bottom,16px);z-index:2147483647;font:400 13px/1.45 var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased;
+        background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--edge);box-shadow:var(--shadow)}
+      .p{width:348px;max-height:min(72vh,640px);display:flex;flex-direction:column;border-radius:12px;overflow:hidden;animation:in .25s var(--ease)}
+      @keyframes in{from{opacity:0;transform:translateY(6px)}}
+      .hd{display:flex;align-items:center;gap:8px;padding:13px 12px 9px 16px}.hd b{flex:1;font-size:14px;font-weight:600;letter-spacing:-.01em}
+      .tag{font:600 12px/1.2 var(--sans);color:var(--ink2);font-weight:400;color:var(--ink3)}
       .ib{border:0;background:none;color:var(--ink3);font:500 17px/1 var(--sans);cursor:pointer;padding:4px 7px;border-radius:8px;transition:background .2s var(--ease)}.ib:hover{background:var(--glass2);color:var(--ink)}
-      .bar{height:4px;margin:0 16px;background:var(--rule);border-radius:999px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ink);border-radius:999px;transition:width .5s var(--ease)}
-      .cnt{padding:8px 16px 4px;color:var(--ink2)}.cnt b{color:var(--ink);font-weight:650}.cnt .n{font-variant-numeric:tabular-nums}.cnt .r{color:var(--bad);font-weight:650}
+      .bar{height:3px;margin:0 16px;background:var(--rule);border-radius:999px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ink);border-radius:999px;transition:width .5s var(--ease)}
+      .cnt{padding:8px 16px 4px;color:var(--ink2)}.cnt b{color:var(--ink);font-weight:600}.cnt .n{font-variant-numeric:tabular-nums}.cnt .r{color:var(--bad);font-weight:600}
       .res{display:flex;align-items:center;gap:8px;padding:6px 16px 12px;border-bottom:1px solid var(--rule)}
-      .res span{font:600 11px/1 var(--sans);text-transform:uppercase;letter-spacing:.09em;color:var(--ink2)}
-      .res select{flex:1;min-width:0;font:600 13px var(--sans);letter-spacing:-.01em;color:var(--ink);background:var(--glass2);border:0;box-shadow:0 0 0 1px var(--rule);border-radius:10px;padding:7px 8px;cursor:pointer}
+      .res span{font:600 12px/1.2 var(--sans);color:var(--ink2)}
+      .res select{flex:1;min-width:0;font:600 13px var(--sans);color:var(--ink);background:var(--glass2);border:0;box-shadow:0 0 0 1px var(--rule);border-radius:7px;padding:7px 8px;cursor:pointer}
       .res select option{color:#16130f;background:#fff}
       .msg{padding:8px 16px 0;color:var(--ink3);font-size:12px}.msg:empty{display:none}.msg.bad{color:var(--bad)}
-      .att{padding:6px 16px 0;color:var(--ink2);font-size:12px}.att:empty{display:none}.att b{color:var(--ink);font-weight:650}
-      .dup{margin:8px 12px 0;padding:8px 10px;border-radius:10px;background:rgba(180,83,42,.1);box-shadow:0 0 0 1px rgba(180,83,42,.35) inset;color:var(--ink);font-size:12px;line-height:1.4}.dup b{font-weight:650;color:var(--bad)}
+      .att{padding:6px 16px 0;color:var(--ink2);font-size:12px}.att:empty{display:none}.att b{color:var(--ink);font-weight:600}
+      .dup{margin:8px 12px 0;padding:8px 10px;border-radius:7px;background:rgba(180,83,42,.1);box-shadow:0 0 0 1px rgba(180,83,42,.35) inset;color:var(--ink);font-size:12px;line-height:1.4}.dup b{font-weight:600;color:var(--bad)}
       .rem{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11.5px;color:var(--ink2);cursor:pointer}.rem input{margin:0;accent-color:var(--ink)}.need li:not(.done) .rem{display:none}
       .lnk{font:inherit;color:var(--ink);background:none;border:0;padding:0;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
       .msg button.cn{font:inherit;color:var(--ink);background:none;border:0;padding:0 0 0 6px;text-decoration:underline;cursor:pointer}
       .body{overflow:auto;padding:2px 0 6px}
-      .st,details summary{display:flex;align-items:center;gap:8px;padding:13px 16px 5px;font:600 11px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink2)}
+      .st,details summary{display:flex;align-items:center;gap:8px;padding:13px 16px 5px;font:600 12px/1.2 var(--sans);color:var(--ink2)}
       details summary{cursor:pointer;list-style:none}details summary::-webkit-details-marker{display:none}details summary::before{content:"▸";font-size:10px;transition:transform .2s var(--ease)}details[open] summary::before{transform:rotate(90deg)}
       ul{list-style:none;margin:0;padding:0}
       li{display:flex;gap:9px;align-items:flex-start;padding:6px 16px;cursor:pointer;transition:background .15s var(--ease)}li:hover{background:var(--glass2)}
-      li .d{flex:none;width:12px;text-align:center;color:var(--bad);font:700 13px/1.45 var(--sans)}
-      li .q{flex:1;min-width:0;font-weight:550;letter-spacing:-.01em}li .w{display:block;font-weight:430;font-size:12px;letter-spacing:0;color:var(--ink3)}
+      li .d{flex:none;width:12px;text-align:center;color:var(--bad);font:600 13px/1.45 var(--sans)}
+      li .q{flex:1;min-width:0;font-weight:500;letter-spacing:-.01em}li .w{display:block;font-weight:400;font-size:12px;letter-spacing:0;color:var(--ink3)}
       li.done .d{color:var(--ink3)}li.done .q{color:var(--ink3);text-decoration:line-through;text-decoration-color:var(--rule)}
       details li{cursor:default}details li:hover{background:none}details li .d{color:var(--ink3)}
       .chk{margin:8px 16px 2px;padding:11px 12px;border-radius:12px;background:var(--glass2);box-shadow:0 0 0 1px var(--rule)}.chk:empty{display:none}
-      .chk .ok,.chk .bad{font-weight:700;letter-spacing:-.02em}.chk .ok{color:var(--ink)}.chk .bad{color:var(--bad)}.chk li{padding:4px 0}.chk li:hover{background:none}
+      .chk .ok,.chk .bad{font-weight:600;letter-spacing:0}.chk .ok{color:var(--ink)}.chk .bad{color:var(--bad)}.chk li{padding:4px 0}.chk li:hover{background:none}
       .act{display:flex;gap:6px;padding:10px 12px 10px;border-top:1px solid var(--rule)}
-      .act button{flex:1 1 auto;white-space:nowrap;font:600 12.5px/1.2 var(--sans);letter-spacing:-.01em;padding:9px 8px;border-radius:11px;border:0;background:var(--glass2);color:var(--ink);box-shadow:0 0 0 1px var(--rule);cursor:pointer;transition:transform .2s var(--ease),background .2s var(--ease)}
-      .act button:hover{background:var(--glass3);transform:translateY(-1px)}.act button:active{transform:none}
+      .act button{flex:1 1 auto;white-space:nowrap;font:600 12.5px/1.2 var(--sans);padding:9px 8px;border-radius:7px;border:0;background:var(--glass2);color:var(--ink);box-shadow:0 0 0 1px var(--rule);cursor:pointer;transition:transform .2s var(--ease),background .2s var(--ease)}
+      .act button:hover{background:var(--glass3)}.act button:active{transform:none}
       .act .pri{background:var(--btn);color:var(--btnfg);box-shadow:none}.act .pri:hover{background:var(--btn);opacity:.9}
       .ft{padding:0 16px 11px;font-size:11.5px;color:var(--ink3)}.ft .n{font-variant-numeric:tabular-nums}
-      .pill{display:none;align-items:stretch;padding:0;border-radius:12px;cursor:pointer;font-weight:620;letter-spacing:-.01em;overflow:hidden;color:var(--ink)}
+      .pill{display:none;align-items:stretch;padding:0;border-radius:12px;cursor:pointer;font-weight:600;overflow:hidden;color:var(--ink)}
       .pill span{padding:10px 12px 10px 14px}.pill .pc{padding:10px 14px 10px 12px;border-left:1px solid var(--rule);font:600 12px/1.2 var(--sans);font-variant-numeric:tabular-nums;display:flex;align-items:center}
       .min .p{display:none}.min .pill{display:flex}
-      button:focus-visible,select:focus-visible,li:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+      button:focus-visible,select:focus-visible,li:focus-visible{outline:3px solid rgba(10,100,214,.45);outline-offset:1px}
       @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
       @media (prefers-reduced-transparency:reduce){.p,.pill{background:var(--glass3);-webkit-backdrop-filter:none;backdrop-filter:none}}
       .p.launch{top:12px;bottom:auto;width:340px;padding-bottom:4px}
       .lb{padding:2px 14px 10px;overflow:auto}
       .ver{font:500 11px var(--mono);color:var(--ink3)}
-      .seg{display:flex;padding:2px;border-radius:9px;background:var(--glass2);box-shadow:0 0 0 1px var(--rule)}
+      .seg{display:flex;padding:2px;border-radius:7px;background:var(--glass2);box-shadow:0 0 0 1px var(--rule)}
       .seg button{border:0;background:none;padding:4px 8px;font:600 11px/1 var(--sans);color:var(--ink3);border-radius:7px;cursor:pointer}
       .seg button:hover{color:var(--ink)}.seg button[aria-pressed=true]{background:var(--glass3);color:var(--ink);box-shadow:0 0 0 1px var(--rule)}
       .card{background:var(--glass2);border-radius:12px;box-shadow:0 0 0 1px var(--rule);padding:10px 12px;margin:2px 0 4px}
-      .card .t{font-weight:650;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card .m{color:var(--ink3);font-size:12.5px}.card .m b{color:var(--ink2)}
-      .lab{display:block;font:600 11px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink2);margin:12px 0 6px}
-      .row{display:flex;gap:6px}.row select{flex:1;min-width:0;font:600 13px var(--sans);color:var(--ink);background:var(--glass2);border:0;box-shadow:0 0 0 1px var(--rule);border-radius:10px;padding:7px 8px;cursor:pointer}
+      .card .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.card .m{color:var(--ink3);font-size:12.5px}.card .m b{color:var(--ink2)}
+      .lab{display:block;font:600 12px/1.2 var(--sans);color:var(--ink2);margin:12px 0 6px}
+      .row{display:flex;gap:6px}.row select{flex:1;min-width:0;font:600 13px var(--sans);color:var(--ink);background:var(--glass2);border:0;box-shadow:0 0 0 1px var(--rule);border-radius:7px;padding:7px 8px;cursor:pointer}
       .row select option{color:#16130f;background:#fff}
-      .btn{font:600 13px/1 var(--sans);letter-spacing:-.01em;cursor:pointer;border-radius:10px;border:0;box-shadow:0 0 0 1px var(--rule);background:var(--glass2);color:var(--ink);padding:8px 12px;transition:background .2s var(--ease)}.btn:hover{background:var(--glass3)}
-      .go{display:flex;width:100%;margin-top:10px;padding:0;border:0;border-radius:11px;background:var(--btn);color:var(--btnfg);cursor:pointer;overflow:hidden;font:620 13.5px/1 var(--sans);letter-spacing:-.01em}
+      .btn{font:600 13px/1 var(--sans);cursor:pointer;border-radius:7px;border:0;box-shadow:0 0 0 1px var(--rule);background:var(--glass2);color:var(--ink);padding:8px 12px;transition:background .2s var(--ease)}.btn:hover{background:var(--glass3)}
+      .go{display:flex;width:100%;margin-top:10px;padding:0;border:0;border-radius:7px;background:var(--btn);color:var(--btnfg);cursor:pointer;overflow:hidden;font:600 13.5px/1 var(--sans);letter-spacing:-.01em}
       .go span{flex:1;padding:12px 14px;text-align:left}.go kbd{padding:12px;border-left:1px solid color-mix(in srgb,var(--btnfg) 20%,transparent);font:500 12px/1 var(--mono);opacity:.65}
       .go:disabled{opacity:.6;cursor:default}
       .sw{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12.5px;color:var(--ink2);cursor:pointer}.sw input{accent-color:var(--ink);margin:0}
       .lf{margin-top:10px;padding-top:9px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--ink3)}.lf kbd{font:500 11px var(--mono);border-radius:5px;box-shadow:0 0 0 1px var(--rule);padding:1px 5px}
-      .lbar{height:4px;background:var(--rule);border-radius:999px;overflow:hidden;margin:8px 0}.lbar i{display:block;height:100%;background:var(--ink);border-radius:999px}
+      .lbar{height:3px;background:var(--rule);border-radius:999px;overflow:hidden;margin:8px 0}.lbar i{display:block;height:100%;background:var(--ink);border-radius:999px}
       .card ul{list-style:none;margin:4px 0 0;padding:0}.card li{padding:2px 0;cursor:default}.card li:hover{background:none}
       .dr{display:inline-flex;gap:6px;margin-top:5px;flex-wrap:wrap}
       .dr button{font:600 11.5px/1 var(--sans);border:0;border-radius:8px;padding:5px 9px;cursor:pointer;background:var(--glass3);color:var(--ink);box-shadow:0 0 0 1px var(--rule)}
       .dr button.ins{background:var(--btn);color:var(--btnfg);box-shadow:none}
-      .draft{display:block;margin-top:5px;padding:7px 9px;border-radius:9px;background:var(--glass2);box-shadow:0 0 0 1px var(--rule);font-size:12px;line-height:1.45;color:var(--ink2);white-space:pre-wrap;max-height:120px;overflow:auto;cursor:text}
+      .draft{display:block;margin-top:5px;padding:7px 9px;border-radius:7px;background:var(--glass2);box-shadow:0 0 0 1px var(--rule);font-size:12px;line-height:1.45;color:var(--ink2);white-space:pre-wrap;max-height:120px;overflow:auto;cursor:text}
       .st .sp{flex:1}.st button{font:600 11px/1 var(--sans);letter-spacing:.02em;text-transform:none;border:0;border-radius:7px;padding:4px 8px;cursor:pointer;background:var(--glass3);color:var(--ink);box-shadow:0 0 0 1px var(--rule)}
       `;
   function renderPanel(report) {
@@ -1130,8 +1135,8 @@
     const order = report.unfilled.map((u, i) => i).sort((a, b) => report.unfilled[b].required - report.unfilled[a].required);
     sh.innerHTML = `<style>${UI_CSS}</style>
       <div class="wrap${isDark() ? " dark" : ""}">
-      <div class="p" role="dialog" aria-label="Job Autofill">
-        <div class="hd"><b>Autofill.</b><span class="tag">${h(report.ats)}</span><button class="ib th" title="Theme: auto" aria-label="Switch theme">◐</button><button class="ib mn" title="Minimize" aria-label="Minimize">–</button><button class="ib x" title="Close" aria-label="Close">×</button></div>
+      <div class="p" role="dialog" aria-label="Formerly">
+        <div class="hd"><b>Formerly</b><span class="tag">${h(report.ats)}</span><button class="ib th" title="Theme: auto" aria-label="Switch theme">◐</button><button class="ib mn" title="Minimize" aria-label="Minimize">–</button><button class="ib x" title="Close" aria-label="Close">×</button></div>
         <div class="bar"><i style="width:0"></i></div>
         <div class="cnt" aria-live="polite"></div>
         <div class="res"><span>Resume</span><select aria-label="Resume variant">${Object.keys(variants).map((v) => `<option value="${h(v)}"${v === (ATTACHED || report.variant) ? " selected" : ""}>${h(vLabel(v))}</option>`).join("")}</select></div>
@@ -1147,7 +1152,7 @@
         <div class="act"><button class="pri nx" title="Alt+Shift+N">Next field</button><button class="fa" title="Fill the form again (⌥⇧F): refills empty fields and re-attaches a removed resume">Fill again</button><button class="vf" title="Re-read every filled field and list required fields still empty">Check fields</button><button class="un" title="Put every field back the way it was before the last fill">Undo</button></div>
         <div class="ft"><span class="n">${report.step > 1 ? `Step ${report.step} · ` : ""}${report.ms} ms</span> · Never submits. <button class="lnk apps">Applications</button></div>
       </div>
-      <button class="pill" aria-label="Open Job Autofill"><span>Autofill</span><b class="pc"></b></button>
+      <button class="pill" aria-label="Open Formerly"><span>Formerly</span><b class="pc"></b></button>
       </div>`;
     const $ = (s) => sh.querySelector(s);
     const wrap = $(".wrap"), msg = $(".msg");
@@ -1348,8 +1353,8 @@
     }
     const host = document.createElement("div"); host.id = "job-autofill-launcher";
     const sh = host.attachShadow({ mode: "open" });
-    sh.innerHTML = `<style>${UI_CSS}</style><div class="wrap${isDark() ? " dark" : ""}"><div class="p launch" role="dialog" aria-label="Job Autofill">
-      <div class="hd"><b>Autofill.</b><div class="seg" role="group" aria-label="Theme"><button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div><span class="ver">v${h(VERSION)}</span><button class="ib x" title="Close" aria-label="Close">×</button></div>
+    sh.innerHTML = `<style>${UI_CSS}</style><div class="wrap${isDark() ? " dark" : ""}"><div class="p launch" role="dialog" aria-label="Formerly">
+      <div class="hd"><b>Formerly</b><div class="seg" role="group" aria-label="Theme"><button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div><span class="ver">v${h(VERSION)}</span><button class="ib x" title="Close" aria-label="Close">×</button></div>
       <div class="lb">
         <div class="card">${det && det.variant ? `<div class="t" title="${h(det.title)}">${h(det.title || document.title)}</div><div class="m">${h(atsName(det.ats))} · <b>${h(vLabel(det.variant))}</b></div><div class="m" style="font-size:11.5px">Picked by ${h(why(det.reason))}</div>` : `<div class="m">No application form found on this page yet. Fill still tries the generic rules.</div>`}</div>
         <span class="lab">Resume</span>

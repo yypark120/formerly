@@ -129,6 +129,67 @@
     return lines.map((l) => { const cols = l.cols.map((c) => c.join("").replace(/\s+/g, " ").trim()).filter(Boolean); return { cols, text: cols.join(" | ") }; }).filter((l) => l.text);
   }
 
+  // Word resumes: a .docx is a zip; read word/document.xml with the browser's own inflate and turn paragraphs
+  // (and table rows, which resumes use for right-aligned dates) into the same lines pdfLines returns.
+  async function zipEntry(buf, name) {
+    const u = new Uint8Array(buf), dv = new DataView(buf);
+    let e = u.length - 22; while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error("not a .docx file");
+    let p = dv.getUint32(e + 16, true); const n = dv.getUint16(e + 10, true);
+    for (let i = 0; i < n; i++) {
+      const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+      const fname = new TextDecoder().decode(u.subarray(p + 46, p + 46 + nl));
+      if (fname === name) {
+        const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = u.subarray(start, start + size);
+        if (method === 0) return new TextDecoder().decode(data);
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        return await new Response(stream).text();
+      }
+      p += 46 + nl + xl + cl;
+    }
+    throw new Error("no document text in this .docx");
+  }
+  async function docxLines(buf) {
+    const xml = new DOMParser().parseFromString(await zipEntry(buf, "word/document.xml"), "application/xml");
+    const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const paraCols = (p) => {
+      const cols = [""];
+      for (const r of p.getElementsByTagNameNS(W, "r")) for (const c of r.childNodes) {
+        if (c.localName === "t") cols[cols.length - 1] += c.textContent;
+        else if (c.localName === "tab") cols.push("");
+        else if (c.localName === "br") cols[cols.length - 1] += " ";
+      }
+      const bullet = p.getElementsByTagNameNS(W, "numPr").length ? "• " : "";
+      const out = cols.map((c) => c.replace(/\s+/g, " ").trim()).filter(Boolean);
+      if (bullet && out.length) out[0] = bullet + out[0];
+      return out;
+    };
+    const lines = [], body = xml.getElementsByTagNameNS(W, "body")[0];
+    const walk = (node) => {
+      for (const el of node.children) {
+        if (el.localName === "p") { const cols = paraCols(el); if (cols.length) lines.push({ cols, text: cols.join(" | ") }); }
+        else if (el.localName === "tbl") {
+          for (const tr of el.getElementsByTagNameNS(W, "tr")) {
+            // One line per row: each cell's first paragraph becomes a column; extra paragraphs follow as lines.
+            const cells = [...tr.children].filter((c) => c.localName === "tc").map((tc) => [...tc.children].filter((x) => x.localName === "p").map(paraCols).filter((c) => c.length));
+            const first = cells.flatMap((c) => c[0] || []);
+            if (first.length) lines.push({ cols: first, text: first.join(" | ") });
+            const rest = Math.max(0, ...cells.map((c) => c.length - 1));
+            for (let k = 1; k <= rest; k++) { const cols = cells.flatMap((c) => c[k] || []); if (cols.length) lines.push({ cols, text: cols.join(" | ") }); }
+          }
+        } else if (el.children && el.children.length) walk(el);
+      }
+    };
+    if (body) walk(body);
+    return lines;
+  }
+  // PDF or Word, decided by the file's first bytes.
+  async function resumeLines(buf) {
+    const head = new Uint8Array(buf.slice(0, 4));
+    if (head[0] === 0x50 && head[1] === 0x4b) return docxLines(buf);
+    return pdfLines(buf);
+  }
+
   const MON = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
   const DATE = `(?:${MON}\\s*'?(\\d{4}|\\d{2})|(\\d{1,2})/(\\d{4})|((?:19|20)\\d{2}))`;
   const RANGE_RE = new RegExp(`${DATE}\\s*(?:–|-|—|to|until)\\s*(?:${DATE}|(present|current|now|ongoing))`, "i");
@@ -240,5 +301,5 @@
     box.innerHTML = (m.experience.length ? m.experience.map(row).join("") : `<p class="hint">No jobs yet. Forms with “Add work experience” sections (Workday and others) use this list.</p>`) + `<button type="button" class="btn" data-xadd>Add a job</button>`;
   }
 
-  window.JAProfile = { toModel, apply, isExample, pdfLines, parseResume, renderSections, renderExperience, SECTIONS, MONTHS };
+  window.JAProfile = { toModel, apply, isExample, pdfLines, docxLines, resumeLines, parseResume, renderSections, renderExperience, SECTIONS, MONTHS };
 })();

@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Job Autofill</title>
+<title>Formerly</title>
 <link rel="stylesheet" href="apps.css">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
 <header class="top">
-  <h1>Autofill.</h1>
+  <h1>Formerly</h1>
   <nav role="tablist" aria-label="Sections">
     <button role="tab" data-tab="apps" aria-selected="true">Applications</button>
     <button role="tab" data-tab="profile" aria-selected="false">Profile</button>
     <button role="tab" data-tab="answers" aria-selected="false">Saved answers</button>
     <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
   </nav>
-  <button class="btn ghost" id="openSetup">Setup guide</button>
-  <div class="seg" role="group" aria-label="Theme"><button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div>
+  <div class="tools"><button class="btn ghost" id="openSetup">Setup guide</button>
+  <div class="seg" role="group" aria-label="Theme"><button data-t="auto">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button></div></div>
 </header>
 
 <main>
@@ -44,9 +44,9 @@
   <section id="profile" role="tabpanel" class="panel" hidden>
     <div class="card form">
       <h2>Start from your resume</h2>
-      <p class="hint">Upload your resume as a PDF and the fields below fill from it. It's read on this computer; nothing is uploaded. Check what it found, then add what a resume doesn't say.</p>
-      <div class="drop" data-drop="profile"><label class="btn pri" tabindex="0">Upload resume PDF<input type="file" accept="application/pdf" data-parse hidden></label><span class="hint" data-parse-out aria-live="polite">or drop it here</span></div>
-      <label class="sw"><input type="checkbox" data-attach> Also attach this PDF to applications</label>
+      <p class="hint">Upload your resume (PDF or Word .docx) and the fields below fill from it. It's read on this computer; nothing is uploaded. Check what it found, then add what a resume doesn't say.</p>
+      <div class="drop" data-drop="profile"><label class="btn pri" tabindex="0">Upload resume (PDF or Word)<input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-parse hidden></label><span class="hint" data-parse-out aria-live="polite">or drop it here</span></div>
+      <label class="sw"><input type="checkbox" data-attach> Also attach this file to applications</label>
     </div>
     <div class="card form"><div class="pform" data-sections="contact,education"></div></div>
     <div class="card form"><h2>Work experience</h2><p class="hint">Newest first. Forms with repeating “Add work experience” sections (Workday and others) fill from this list.</p><div id="xpList"></div></div>
@@ -77,7 +77,7 @@
       <h2>On-page button</h2>
       <label class="sw"><input type="checkbox" id="showPill"> Show the Fill form button on job forms</label>
       <label class="sw"><input type="checkbox" id="pillEverywhere"> Also on company career sites</label>
-      <label class="sw"><input type="checkbox" id="autoSteps"> Fill each new step of multi-step forms (Workday, iCIMS, Taleo) automatically</label>
+      <label class="sw"><input type="checkbox" id="autoSteps"> <span>Fill each new step of multi-step forms automatically<span class="hint">Workday, iCIMS, Taleo</span></span></label>
     </div>
 
     <div class="card form">
@@ -94,10 +94,10 @@
 
     <div class="card form" id="aiCard">
       <h2>AI drafting <span class="tag">optional</span></h2>
-      <p class="hint">Off unless you turn it on. When on, “Draft” sends the question, the posting text and your facts below to the tool you pick, using your own account, and shows the draft for you to insert or ignore. Nothing is sent anywhere else, and the extension never submits.</p>
+      <p class="hint">Off unless you turn it on. Every option here is free. When on, “Draft” gives the question, the posting text and your facts below to the model you pick and shows the draft for you to insert or ignore. The on-computer options keep everything on your computer. The extension never submits.</p>
       <label class="sw"><input type="checkbox" id="aiEnabled"> Turn on AI drafting</label>
       <div class="ai-form" data-ai="settings"></div>
-      <label class="sw"><input type="checkbox" id="aiPlain"> Plain-writing check: scan each draft for phrasing that reads as machine-written (em dashes, “I'm excited to…”, stock words like “leverage”) and revise those phrases. Costs one extra request, only when a draft needs it.</label>
+      <label class="sw"><input type="checkbox" id="aiPlain"> <span>Plain-writing check<span class="hint">Scans each draft for phrasing that reads as machine-written (em dashes, “I'm excited to…”, stock words like “leverage”) and revises those phrases. Takes one extra request, only when a draft needs it.</span></span></label>
       <label class="block">Your facts <span class="hint">(resume text, projects, numbers, stories: drafts use only this)</span><textarea id="aiFacts" rows="10"></textarea></label>
       <label class="block">Writing style <span class="hint">(optional: a paragraph you wrote, or notes on tone)</span><textarea id="aiStyle" rows="4"></textarea></label>
       <div class="row"><button class="btn pri" id="aiTest">Test drafting</button><span id="aiTestOut" class="hint" aria-live="polite"></span></div>
@@ -124,9 +124,10 @@
 <div class="overlay" id="setup" role="dialog" aria-modal="true" aria-labelledby="sTitle" hidden>
   <div class="sheet card">
     <div class="steps" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="sbody">
     <div class="step" data-s="0">
       <p class="eyebrow">Welcome</p>
-      <h2 id="sTitle">Autofill.</h2>
+      <h2 id="sTitle">Formerly</h2>
       <p>Fills job applications from your own profile, attaches the right resume and keeps a record of what you applied to. It never clicks submit: you review every form and send it yourself.</p>
       <ul class="how">
         <li><b>Fill form</b> appears on application pages. Click it or press <kbd>⌥⇧F</kbd>.</li>
@@ -138,9 +139,9 @@
     <div class="step" data-s="1" hidden>
       <p class="eyebrow">Step 1 of 4</p>
       <h2>Upload your resume</h2>
-      <p>The extension reads your PDF on this computer and fills in what it finds. Check each field and fix anything it got wrong.</p>
-      <div class="drop" data-drop="setup"><label class="btn pri" tabindex="0">Upload resume PDF<input type="file" accept="application/pdf" data-parse hidden></label><span class="hint" data-parse-out aria-live="polite">or drop it here</span></div>
-      <label class="sw"><input type="checkbox" data-attach> Also attach this PDF to applications</label>
+      <p>The extension reads your resume (PDF or Word .docx) on this computer and fills in what it finds. Check each field and fix anything it got wrong.</p>
+      <div class="drop" data-drop="setup"><label class="btn pri" tabindex="0">Upload resume (PDF or Word)<input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-parse hidden></label><span class="hint" data-parse-out aria-live="polite">or drop it here</span></div>
+      <label class="sw"><input type="checkbox" data-attach> Also attach this file to applications</label>
       <div class="pform" data-sections="contact,education"></div>
       <p class="hint" data-xp-count></p>
     </div>
@@ -163,12 +164,13 @@
     <div class="step" data-s="4" hidden>
       <p class="eyebrow">Step 4 of 4 · optional</p>
       <h2>AI drafting</h2>
-      <p>Autofill works fully without AI. With it, the panel can draft open questions and cover letters from facts you give it. Drafts always wait for you to insert them. Which AI do you use?</p>
+      <p>Formerly works fully without AI. With it, the panel can draft open questions and cover letters from facts you give it. Drafts always wait for you to insert them. Which AI do you use?</p>
       <div class="ai-form" data-ai="setup"></div>
       <div class="sfacts" hidden>
         <label class="block">Your facts <span class="hint">(paste your resume text; drafts use only this, and you can add more in Settings)</span><textarea id="sFacts" rows="5"></textarea></label>
         <div class="row"><button class="btn" id="sTest">Test</button><span id="sTestOut" class="hint" aria-live="polite"></span></div>
       </div>
+    </div>
     </div>
     <div class="nav"><button class="btn ghost" id="sBack">Back</button><span class="sp"></span><button class="btn ghost" id="sSkip">Skip</button><button class="btn pri" id="sNext">Next</button></div>
   </div>

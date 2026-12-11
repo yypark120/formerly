@@ -1,5 +1,5 @@
 // Paste as the `text` of mcp__claude-in-chrome__javascript_tool on an application form.
-// Triggers the Job Autofill extension (installed in your browser) and returns a compact, URL-free report.
+// Triggers the Formerly extension (installed in your browser) and returns a compact, URL-free report.
 // Optional: set VARIANT to "consulting_ba" | "data_analytics" | "product" | "sourcing" | "bizops" | "fraud_ts" | "people_analytics" | "ai" to override auto routing.
 // Optional: paste the job title and the posting body (first ~3000 chars is plenty) so routing uses the
 // real posting instead of the form page, which on Greenhouse embeds carries almost no posting text.
@@ -18,7 +18,7 @@ const ask = (msg, ms) => new Promise((res) => {
 let pong = await ask({ __jobAutofill: "ping" }, 1500);
 if (!pong) { await new Promise((s) => setTimeout(s, 1500)); pong = await ask({ __jobAutofill: "ping" }, 1500); }
 const r = !pong
-  ? { error: "Job Autofill extension is not loaded on this page (no ping reply in 3 s). Load it once at chrome://extensions (Load unpacked: ~/Desktop/resume/autofill/extension) or use the Fast manual-fill method." }
+  ? { error: "Formerly extension is not loaded on this page (no ping reply in 3 s). Load it once at chrome://extensions (Load unpacked: ~/Desktop/resume/autofill/extension) or use the Fast manual-fill method." }
   : !pong.hasForm ? { error: "extension loaded but no form found yet; wait 2 s and rerun" }
   : (await ask({ __jobAutofill: "run", variant: VARIANT, title: TITLE || undefined, text: POSTING || undefined }, 30000)) || { error: "fill timed out after 30 s" };
 const clean = (s) => String(s || "").replace(/https?:\/\/\S+|www\.\S+|\b[\w-]+\.(com|io|org|net|co|edu|ai)\b\S*/g, "<url>").replace(/[?&=;:{}"]/g, " ");

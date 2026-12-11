@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "Job Autofill (local)",
-  "version": "1.9.0",
+  "name": "Formerly",
+  "version": "2.0.0",
   "description": "Fills job applications from your own profile, attaches the right resume, tracks what you applied to and learns new answers. Optional AI drafting with your own key. Never submits.",
   "permissions": [
     "activeTab",
     "scripting",
+    "offscreen",
     "storage",
     "unlimitedStorage"
   ],
@@ -107,7 +108,7 @@
     }
   ],
   "action": {
-    "default_title": "Job Autofill",
+    "default_title": "Formerly",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

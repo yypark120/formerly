@@ -10,7 +10,7 @@ rules every change must follow.
 | A job site or applicant tracking system (ATS) | `extension/fieldmap.json` (`ats`), `extension/stub.js` (`ATS`), `extension/manifest.json` | Load the extension and fill a live form |
 | A question the extension should answer | `extension/fieldmap.json` (`rules`), `extension/profile.example.json` | `node test/rules_test.mjs` |
 | A field in the profile form | `extension/profile.js` (`SECTIONS`, `toModel`, `apply`) | Profile tab, then a form that asks for it |
-| An AI provider for drafting | `extension/apps.js` (`TOOLS`) | Settings, then Test drafting |
+| A free AI option for drafting | `extension/apps.js` (`TOOLS`) | Settings, then Test drafting |
 
 ## Adding an industry or role family
 
@@ -117,21 +117,23 @@ Add real question wording from postings to the `cases` list in `test/rules_test.
 `node test/rules_test.mjs`. Rules for sensitive answers (demographics, criminal history, salary) should default
 to "I don't wish to answer" or leave the field for the user.
 
-## Adding an AI provider
+## Adding a free AI option
 
-Drafting supports two request formats: Anthropic Messages, and OpenAI-style `/chat/completions`. Any service
-that speaks the second needs only an entry in `TOOLS` in `extension/apps.js`:
+Drafting must stay free for users. It supports Chrome's built-in model and any service with an OpenAI-style
+`/chat/completions` endpoint, which covers local servers and some free hosted tiers. A new option needs only
+an entry in `TOOLS` in `extension/apps.js`:
 
 ```js
-groq: { name: "Groq", provider: "openai", base: "https://api.groq.com/openai/v1", key: true, model: "",
-  modelHint: "Required. A model id from your Groq console.",
-  steps: ["Sign in at …", "Create an API key and copy it.", "Paste it below, enter a model, and press Test."],
-  note: "Drafts go to Groq." },
+jan: { name: "Jan", provider: "openai", base: "http://localhost:1337/v1", key: false, model: "",
+  modelHint: "Required. The model id Jan shows.",
+  steps: ["Install Jan (free) and download a model.", "Turn on its local API server.", "Enter the model id below and press Test."],
+  note: "Free and private: drafts never leave your computer." },
 ```
 
-Write the steps for someone who has never used an API, and say where drafts are sent and whether a
-chat subscription covers the cost. A provider with its own request format also needs a `call…` function in
-`extension/background.js`, next to `callAnthropic`.
+Write the steps for someone who has never run a model, and say where drafts are sent. Only add a hosted
+service if it has a free tier that needs no payment method, and state in `note` how that tier treats the data
+people send. A service with its own request format also needs a `call…` function in `extension/background.js`,
+next to `callOpenAICompatible`, plus its host in `host_permissions`.
 
 ## Privacy rules
 
@@ -139,8 +141,9 @@ These apply to every change:
 
 - No personal data in the repository. Profiles, resumes, answer banks and notes are listed in `.gitignore`.
   Examples use made-up people at `example.com`.
-- No analytics, telemetry or remote logging. The extension's only network requests are the AI provider the
-  user picks and turns on.
+- No analytics, telemetry or remote logging. The only network requests are drafting requests to a hosted
+  option the user picks and turns on.
+- Drafting stays free: no option may require payment.
 - Nothing a page's own scripts can reach may expose profile data. Page-message automation stays behind the
   "Allow scripts on the page to start a fill" setting, which is off by default.
 - The extension never clicks submit.

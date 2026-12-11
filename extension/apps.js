@@ -170,11 +170,11 @@ $("#xpList").addEventListener("click", (e) => {
 const b64 = (buf) => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
 async function parseFile(file, scope) {
   const outs = $$("[data-parse-out]");
-  if (!file || !/pdf$/i.test(file.type || file.name)) { outs.forEach((o) => (o.textContent = "That isn't a PDF.")); return; }
+  if (!file || !/\.(pdf|docx)$/i.test(file.name)) { outs.forEach((o) => (o.textContent = "Use a PDF or a Word .docx file. Older .doc files: save as .docx or PDF first.")); return; }
   outs.forEach((o) => (o.textContent = "Reading " + file.name + "…"));
   try {
     const buf = await file.arrayBuffer();
-    const lines = await P.pdfLines(buf.slice(0));
+    const lines = await P.resumeLines(buf.slice(0));
     const found = P.parseResume(lines);
     // A resume with a different name is a different person: clear what the old profile said about them.
     if (found.first_name && (M.first_name || M.last_name) && (found.first_name.toLowerCase() !== M.first_name.toLowerCase() || (found.last_name || "").toLowerCase() !== M.last_name.toLowerCase())) {
@@ -190,8 +190,8 @@ async function parseFile(file, scope) {
     const n = found.experience.length;
     outs.forEach((o) => (o.textContent = keys.length || n
       ? `Filled ${keys.length} field${keys.length === 1 ? "" : "s"}${n ? ` and ${n} job${n > 1 ? "s" : ""}` : ""} from ${file.name}. Check them below.`
-      : "Couldn't read text from this PDF (it may be a scanned image). Fill the fields in by hand."));
-  } catch (err) { outs.forEach((o) => (o.textContent = "Couldn't read this PDF: " + String(err.message || err).slice(0, 120))); }
+      : "Couldn't read text from this file (a scanned PDF is an image). Fill the fields in by hand."));
+  } catch (err) { outs.forEach((o) => (o.textContent = "Couldn't read this file: " + String(err.message || err).slice(0, 120))); }
 }
 document.addEventListener("change", (e) => { const inp = e.target.closest("input[data-parse]"); if (!inp) return; parseFile(inp.files[0], inp.closest(".card, .step")); inp.value = ""; });
 $$("[data-drop]").forEach((z) => {
@@ -205,11 +205,11 @@ const famLabel = (id) => ((ROLES && ROLES.families.find((f) => f.id === id)) || 
 // Resume library: any number of PDFs, each matched to postings by its own text plus optional keywords.
 async function addToLibrary(file, buf, lines) {
   buf = buf || await file.arrayBuffer();
-  lines = lines || await P.pdfLines(buf.slice(0)).catch(() => []);
+  lines = lines || await P.resumeLines(buf.slice(0)).catch(() => []);
   const text = lines.map((l) => l.text).join("\n");
   const id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const { resumeLib, resumeFiles } = await store.get({ resumeLib: [], resumeFiles: {} });
-  const label = file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").replace(/\b(resume|cv)\b/gi, "").split(/\s+/).filter((w) => !M || ![M.first_name, M.last_name, M.preferred_name].some((n) => n && n.toLowerCase() === w.toLowerCase())).join(" ").trim() || "Resume";
+  const label = file.name.replace(/\.(pdf|docx)$/i, "").replace(/[_-]+/g, " ").replace(/\b(resume|cv)\b/gi, "").split(/\s+/).filter((w) => !M || ![M.first_name, M.last_name, M.preferred_name].some((n) => n && n.toLowerCase() === w.toLowerCase())).join(" ").trim() || "Resume";
   const fams = T.families(await rolesData(), label, text).slice(0, 3).map((f) => f.id);
   resumeLib.push({ id, name: file.name, label, keywords: "", terms: T.terms(text), fams, added: Date.now() });
   resumeFiles[id] = { name: file.name, b64: b64(buf) };
@@ -220,7 +220,7 @@ async function renderResumes() {
   await rolesData();
   const { resumeFiles, resumeLib } = await store.get({ resumeFiles: {}, resumeLib: [] });
   const vars = FOLDER ? (BASE && BASE.resume && BASE.resume.variants) || {} : {};
-  const folderRows = Object.entries(vars).map(([k, v]) => `<div class="row"><span class="rv">${h(v.label || k)}</span><span class="pill-s">${resumeFiles[k] ? "Uploaded: " + h(resumeFiles[k].name) : "Folder: " + h(v.file || "none")}</span><span class="sp"></span><label class="btn" tabindex="0">Replace PDF<input type="file" accept="application/pdf" data-var="${h(k)}" hidden></label>${resumeFiles[k] ? `<button class="btn ghost" data-unvar="${h(k)}">Remove</button>` : ""}</div>`).join("");
+  const folderRows = Object.entries(vars).map(([k, v]) => `<div class="row"><span class="rv">${h(v.label || k)}</span><span class="pill-s">${resumeFiles[k] ? "Uploaded: " + h(resumeFiles[k].name) : "Folder: " + h(v.file || "none")}</span><span class="sp"></span><label class="btn" tabindex="0">Replace file<input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-var="${h(k)}" hidden></label>${resumeFiles[k] ? `<button class="btn ghost" data-unvar="${h(k)}">Remove</button>` : ""}</div>`).join("");
   const libRows = resumeLib.map((e, i) => `<div class="lib" data-li="${i}"><div class="grid">
       <label>Name<input data-l="label" value="${h(e.label)}"></label>
       <label>Use for <span class="hint">(optional keywords, comma-separated)</span><input data-l="keywords" value="${h(e.keywords)}" placeholder="e.g. data, analytics, sql"></label></div>
@@ -230,7 +230,7 @@ async function renderResumes() {
   const defRow = opts.length > 1 ? `<div class="row defrow"><label for="resumeDefault"><b>Default resume</b> <span class="hint">used when no resume clearly fits a posting</span></label><span class="sp"></span><select id="resumeDefault"><option value="">${FOLDER ? "As set in routing.json" : "First uploaded"}</option>${opts.map(([k, l]) => `<option value="${h(k)}"${k === resumeDefault ? " selected" : ""}>${h(l)}</option>`).join("")}</select></div>` : "";
   $("#resumeRows").innerHTML = defRow + (folderRows ? `<p class="hint">From the extension folder (routing.json picks between these):</p>${folderRows}` : "")
     + (libRows || (!folderRows ? `<p class="hint">No resumes yet.</p>` : ""))
-    + `<div class="row"><label class="btn pri" tabindex="0">Add resume PDFs<input type="file" accept="application/pdf" multiple data-libadd hidden></label><span class="hint" id="libOut" aria-live="polite"></span></div>`;
+    + `<div class="row"><label class="btn pri" tabindex="0">Add resumes (PDF or Word)<input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple data-libadd hidden></label><span class="hint" id="libOut" aria-live="polite"></span></div>`;
 }
 $("#resumeRows").addEventListener("change", async (e) => {
   if (e.target.id === "resumeDefault") { await store.set({ resumeDefault: e.target.value }); psaid("Default resume saved."); return; }
@@ -280,36 +280,27 @@ $("#resumeRows").addEventListener("click", async (e) => {
 });
 
 // ---------- settings ----------
-const DEF = { showPill: true, pillEverywhere: true, autoSteps: true, pageTrigger: false, coverTemplate: "", ai: { enabled: false, tool: "", provider: "anthropic", model: "", key: "", base: "", facts: "", style: "", plain: true } };
+const DEF = { showPill: true, pillEverywhere: true, autoSteps: true, pageTrigger: false, coverTemplate: "", ai: { enabled: false, tool: "", provider: "", model: "", key: "", base: "", facts: "", style: "", plain: true } };
 
 // AI tools: each maps to one of the two request formats the background speaks (Anthropic Messages, or
 // OpenAI-style /chat/completions). Steps are what the user does on that tool's own site.
 const LINK = (u, t) => `<a href="https://${u}" target="_blank" rel="noopener">${t || u}</a>`;
 const TOOLS = {
   none: { name: "No AI", provider: "", steps: [], note: "The extension fills forms, attaches resumes and logs applications without AI. You can turn drafting on later in Settings." },
-  claude: { name: "Claude", provider: "anthropic", key: true, model: "", modelHint: "Leave empty for Claude Opus 5.5. claude-haiku-5-5 is faster and cheaper.",
-    steps: [`Sign in at ${LINK("console.anthropic.com", "the Claude Console")}. This is the developer account, separate from claude.ai: a Pro or Max plan does not include API use.`, "Add a payment method or credit under Billing. You pay per draft; a short answer costs about a cent or less.", "Open API keys, create a key and copy it (it starts with <code>sk-ant-</code>).", "Paste it below and press Test."],
-    note: "Drafts go to Anthropic. If the model declines a request, the API retries it on another Claude model." },
-  chatgpt: { name: "ChatGPT / OpenAI", provider: "openai", base: "https://api.openai.com/v1", key: true, model: "", modelHint: "Required. Any chat model your API account can use, as listed on the OpenAI models page.",
-    steps: [`Sign in at ${LINK("platform.openai.com", "the OpenAI Platform")}. This is separate from ChatGPT: Plus or Pro does not include API use.`, "Add a payment method under Billing.", "Open API keys, create a secret key and copy it (it starts with <code>sk-</code>).", "Paste it below, enter a model name, and press Test."],
-    note: "Drafts go to OpenAI." },
-  gemini: { name: "Gemini", provider: "openai", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: true, model: "", modelHint: "Required. A Gemini model name from Google AI Studio's model list.",
-    steps: [`Open ${LINK("aistudio.google.com", "Google AI Studio")} and sign in with a Google account.`, "Choose Get API key, create a key and copy it. Check AI Studio for current free-tier limits and pricing.", "Paste it below, enter a model name, and press Test."],
-    note: "Drafts go to Google." },
-  ollama: { name: "Ollama (on this computer)", provider: "openai", base: "http://localhost:11434/v1", key: false, model: "", modelHint: "The name you pulled, e.g. llama3.1. Leave empty for llama3.1.",
-    steps: [`Install Ollama from ${LINK("ollama.com")} and open it.`, "In Terminal, download a model: <code>ollama pull llama3.1</code> (or any model you prefer).", "Keep Ollama running and press Test.", "If Test reports HTTP 403, Ollama is blocking browser extensions. Quit Ollama, then run <code>OLLAMA_ORIGINS=\"chrome-extension://*\" ollama serve</code> and test again."],
-    note: "Nothing leaves your computer. Drafts are slower and plainer than the cloud models, depending on your hardware." },
-  lmstudio: { name: "LM Studio (on this computer)", provider: "openai", base: "http://localhost:1234/v1", key: false, model: "", modelHint: "Required. The model identifier LM Studio shows for the loaded model.",
-    steps: [`Install ${LINK("lmstudio.ai", "LM Studio")} and download a model in it.`, "Open the Developer tab, load the model and start the server (port 1234).", "Enter the model identifier below and press Test."],
-    note: "Nothing leaves your computer." },
-  openrouter: { name: "OpenRouter", provider: "openai", base: "https://openrouter.ai/api/v1", key: true, model: "", modelHint: "Required. A model id from openrouter.ai/models, in provider/model form.",
-    steps: [`Sign in at ${LINK("openrouter.ai")} and add credit.`, "Open Keys, create a key and copy it.", "Paste it below, enter a model id, and press Test."],
-    note: "Drafts go to OpenRouter and the model provider you pick." },
-  other: { name: "Other (OpenAI-compatible)", provider: "openai", base: "", key: true, model: "", modelHint: "Required.", editBase: true,
-    steps: ["Use any service or local server that offers an OpenAI-style <code>/chat/completions</code> endpoint (Groq, Together, Mistral, vLLM, llama.cpp and others).", "Enter its base URL (ending in <code>/v1</code> or the path before <code>/chat/completions</code>), your key if it needs one, and a model name.", "Press Test."],
-    note: "Drafts go to the server at the base URL." },
+  builtin: { name: "Chrome's built-in AI", provider: "builtin", key: false, noModel: true,
+    steps: ["Nothing to install or sign up for: Chrome runs a small Gemini Nano model on your computer.", "Press Test. The first time, Chrome downloads the model once in the background; keep this tab open until it finishes.", "It needs desktop Chrome 138 or later on a recent computer with plenty of free disk space. The status below says whether yours can run it."],
+    note: "Free and private: drafts never leave your computer. The model is small, so drafts are short and plain; review them before inserting." },
+  ollama: { name: "Ollama", provider: "openai", base: "http://localhost:11434/v1", key: false, model: "", modelHint: "The name you pulled, e.g. llama3.1. Leave empty for llama3.1.",
+    steps: [`Install Ollama from ${LINK("ollama.com")} and open it. It's free.`, "In Terminal, download a model: <code>ollama pull llama3.1</code> (or any model you prefer).", "Keep Ollama running and press Test.", "If Test reports HTTP 403, Ollama is blocking browser extensions. Quit Ollama, then run <code>OLLAMA_ORIGINS=\"chrome-extension://*\" ollama serve</code> and test again."],
+    note: "Free and private: drafts never leave your computer. Bigger models write better drafts and need more memory." },
+  lmstudio: { name: "LM Studio", provider: "openai", base: "http://localhost:1234/v1", key: false, model: "", modelHint: "Required. The model identifier LM Studio shows for the loaded model.",
+    steps: [`Install ${LINK("lmstudio.ai", "LM Studio")} (free) and download a model in it.`, "Open the Developer tab, load the model and start the server (port 1234).", "Enter the model identifier below and press Test."],
+    note: "Free and private: drafts never leave your computer." },
+  gemini: { name: "Gemini (free tier)", provider: "openai", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: true, model: "", modelHint: "Required. A model AI Studio lists as available on the free tier.",
+    steps: [`Open ${LINK("aistudio.google.com", "Google AI Studio")} and sign in with a Google account. No payment method is needed for the free tier.`, "Choose Get API key, create a key and copy it.", "Paste it below, enter a model name, and press Test."],
+    note: "Free within Google's rate limits. Drafts go to Google, and on the free tier Google may use what you send to improve its products, so this option is less private than the ones that run on your computer. Check AI Studio's current terms." },
 };
-const toolOf = (ai) => ai.tool || (ai.enabled ? (ai.provider === "anthropic" ? "claude" : /11434/.test(ai.base || "") || !ai.base ? "ollama" : "other") : "");
+const toolOf = (ai) => (ai.tool && TOOLS[ai.tool] ? ai.tool : "");
 let AI = { ...DEF.ai };
 
 function renderAiForms() {
@@ -323,14 +314,16 @@ function renderAiForms() {
       body = `<ol class="guide">${T.steps.map((x) => `<li>${x}</li>`).join("")}</ol>
         <div class="grid">
           ${T.key ? `<label class="wide">API key<input data-f="key" type="password" autocomplete="off" placeholder="Stored only in this browser" value="${h(AI.key)}"></label>` : ""}
-          <label class="wide">Model<input data-f="model" placeholder="${h(t === "claude" ? "claude-opus-5-5" : t === "ollama" ? "llama3.1" : "model name")}" value="${h(AI.model)}"><span class="hint">${h(T.modelHint)}</span></label>
-          ${T.editBase || where === "settings" ? `<label class="wide">Base URL<input data-f="base" placeholder="${h(T.base || "https://…/v1")}" value="${h(AI.base || T.base || "")}" ${t === "claude" ? "disabled" : ""}></label>` : ""}
+          ${T.noModel ? "" : `<label class="wide">Model<input data-f="model" placeholder="${h(t === "ollama" ? "llama3.1" : "model name")}" value="${h(AI.model)}"><span class="hint">${h(T.modelHint)}</span></label>`}
+          ${where === "settings" && t !== "builtin" ? `<label class="wide">Base URL<input data-f="base" placeholder="${h(T.base || "")}" value="${h(AI.base || T.base || "")}"></label>` : ""}
         </div>
+        ${t === "builtin" ? `<p class="hint bstat" aria-live="polite">Checking whether this browser can run it…</p>` : ""}
         <p class="hint">${h(T.note)}</p>`;
     } else if (t === "none" || (!t && where === "setup" && AI.picked)) body = `<p class="hint">${h(TOOLS.none.note)}</p>`;
     else if (where === "settings") body = `<p class="hint">Pick the AI you use to see how to connect it.</p>`;
     box.innerHTML = `<div class="chips" role="radiogroup" aria-label="Which AI do you use?">${chips}</div>${body}`;
   });
+  if (t === "builtin") builtinStatus().then((m) => $$(".bstat").forEach((e) => (e.textContent = m)));
   const showFacts = t && t !== "none";
   $(".sfacts").hidden = !showFacts;
 }
@@ -369,14 +362,29 @@ const saveAi = () => { clearTimeout(aiTimer); aiTimer = setTimeout(() => { const
 $("#aiPlain").onchange = (e) => { AI.plain = e.target.checked; saveAi(); };
 $("#aiEnabled").onchange = (e) => { AI.enabled = e.target.checked; if (AI.enabled && (!AI.tool || AI.tool === "none")) AI.tool = ""; renderAiForms(); saveAi(); };
 for (const [id, k] of [["aiFacts", "facts"], ["aiStyle", "style"], ["sFacts", "facts"]]) $("#" + id).addEventListener("input", (e) => { AI[k] = e.target.value; if (k === "facts") { if (id !== "aiFacts") $("#aiFacts").value = e.target.value; if (id !== "sFacts") $("#sFacts").value = e.target.value; } saveAi(); });
+const BUILTIN_MSG = { available: "Ready: this browser can run it.", downloadable: "This browser can run it. Press Test to download the model (one time).", downloading: "The model is downloading. Keep this tab open.", unavailable: "This browser or computer can't run Chrome's built-in AI. Ollama or LM Studio work on most computers." };
+async function builtinStatus() {
+  if (typeof LanguageModel === "undefined") return "This browser doesn't include Chrome's built-in AI (it needs desktop Chrome 138 or later). Ollama or LM Studio work on most computers.";
+  try { return BUILTIN_MSG[await LanguageModel.availability()] || "Unknown status."; } catch (e) { return "Couldn't check: " + e.message; }
+}
+// Downloading the built-in model needs a click on this page, so Test starts it here before the first draft.
+async function ensureBuiltin(out) {
+  if (typeof LanguageModel === "undefined") throw new Error("this browser doesn't include Chrome's built-in AI");
+  const a = await LanguageModel.availability();
+  if (a === "unavailable") throw new Error("this browser or computer can't run Chrome's built-in AI");
+  if (a === "available") return;
+  out.textContent = "Downloading the model…";
+  const session = await LanguageModel.create({ monitor(m) { m.addEventListener("downloadprogress", (e) => (out.textContent = `Downloading the model… ${Math.round(e.loaded * 100)}%`)); } });
+  session.destroy();
+}
 async function testAi(out) {
   const T = TOOLS[toolOf(AI)];
   if (!T || toolOf(AI) === "none") { out.textContent = "Pick the AI you use first."; return; }
   if (T.key && !AI.key) { out.textContent = "Paste your API key first."; return; }
-  if (/Required/.test(T.modelHint) && !AI.model) { out.textContent = "Enter a model name first."; return; }
-  if (T.editBase && !AI.base) { out.textContent = "Enter the base URL first."; return; }
+  if (T.modelHint && /Required/.test(T.modelHint) && !AI.model) { out.textContent = "Enter a model name first."; return; }
   if (!AI.facts.trim()) { out.textContent = "Add a few facts about yourself first (your resume text works)."; return; }
   clearTimeout(aiTimer); const { picked, ...ai } = AI; await store.set({ ai });
+  if (AI.tool === "builtin") { try { await ensureBuiltin(out); } catch (e) { out.textContent = "Can't use it: " + e.message + "."; return; } }
   out.textContent = "Drafting…";
   const r = await chrome.runtime.sendMessage({ type: "draft-test" }).catch((e) => ({ error: String(e) }));
   out.textContent = !r ? "No reply." : r.error === "setup" ? "Turn drafting on and finish the steps above first." : r.error ? "Error: " + r.error : r.needs_you ? "Connected. (The model asked for more facts: " + r.needs_you + ")" : "Connected: “" + r.text.slice(0, 160) + "”";
@@ -393,7 +401,7 @@ function showStep(n) {
   $$(".step").forEach((s) => (s.hidden = +s.dataset.s !== step));
   $$(".steps i").forEach((i, k) => i.classList.toggle("on", k <= step));
   $("#sBack").hidden = step === 0; $("#sNext").textContent = step === 4 ? "Done" : step === 0 ? "Get started" : "Next";
-  $(".sheet").scrollTop = 0;
+  $(".sbody").scrollTop = 0;
 }
 function openSetup(at) { $("#setup").hidden = false; showStep(at || 0); $("#sNext").focus(); }
 $("#openSetup").onclick = () => openSetup();
