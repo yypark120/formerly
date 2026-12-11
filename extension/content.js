@@ -12,7 +12,7 @@
   let running = null;
   const UNDO = new Map(); // el -> previous value of fields the last fill changed
   let FILE_EL = null; // the resume input the last fill attached to
-  const handled = new WeakSet();
+  let handled = new WeakSet(); // fields this run has dealt with; reset every run so emptied fields get refilled
 
   // ---------- small utils ----------
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -467,6 +467,7 @@
   // ---------- main ----------
   async function run(opts = {}) {
     const t0 = performance.now();
+    handled = new WeakSet();
     const { profile, fieldmap: fm, routing } = await config();
     const ats = detectAts(fm);
     const atsCfg = fm.ats[ats] || {};
