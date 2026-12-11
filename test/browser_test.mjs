@@ -57,6 +57,12 @@ try {
   const panel = await page.evaluate(() => document.getElementById("job-autofill-panel")?.shadowRoot?.textContent || "");
   check(/favorite programming language/i.test(panel), "panel lists the unanswered question");
 
+  // 3b. A value the page sets itself (a resume parser, a script) is not saved as the user's answer.
+  await page.evaluate(() => { const e = document.getElementById("q1"); e.value = "Parsed"; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); });
+  await wait(2200);
+  check(!((await storage(b.sw, "learned")).learned || []).some((x) => x.text === "Parsed"), "does not remember a value the page filled in");
+  await page.evaluate(() => { document.getElementById("q1").value = ""; });
+
   // 4. Submitting logs the application with the answers sent.
   await page.fill("#q1", "Python");
   await page.click("#sub");
@@ -65,6 +71,9 @@ try {
   check(app && app.company === "Northwind Analytics" && app.title === "Data Analyst Intern", "logs company and job title", JSON.stringify(app && [app.company, app.title]));
   check(app && app.status === "submitted", "marks the application submitted", app && app.status);
   check(app && (app.answers || []).some((a) => a.a === "Python"), "keeps the answers sent");
+  const learned = (await storage(b.sw, "learned")).learned || [];
+  check(learned.some((x) => x.text === "Python" && /programming language/i.test(x.q)), "remembers an answer the user typed", JSON.stringify(learned.map((x) => x.text)));
+  check(learned.length === 1, "remembers nothing Formerly filled itself", JSON.stringify(learned.map((x) => x.text)));
   check(errs.length === 0, "no errors on the application page", errs.join(" | "));
   await page.close();
 

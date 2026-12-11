@@ -338,7 +338,7 @@
   // ---------- option matching ----------
   function nums(s) { return (s.match(/\d+(\.\d+)?/g) || []).map(Number); }
   function pickOption(opts, ans) {
-    const list = opts.map((o) => ({ ...o, n: norm(o.text) })).filter((o) => o.n && !/^(select|choose|--|please select)/.test(o.n));
+    const list = opts.map((o) => ({ ...o, n: norm(o.text) })).filter((o) => o.n && !/^(select|choose|--|please select|no answer$)/.test(o.n));
     if (ans.numeric != null) {
       let v = ans.numeric, best = null, bestW = 1e9;
       // A GPA ending in .x9 rounds up to the next tenth: 3.79 counts as 3.8.
@@ -644,11 +644,13 @@
     };
     const done = (f, q, value) => {
       // A later pass filled a field an earlier pass could not (its options were still loading): drop the stale miss.
-      const els = f && (f.els || [f.el]);
-      if (els) report.unfilled = report.unfilled.filter((u) => !u.els.some((e) => els.includes(e)));
+      // Match by element, or by question text: Handshake shows hidden backing inputs on the first pass.
+      const els = f && (f.els || [f.el]), k = qKey(q);
+      report.unfilled = report.unfilled.filter((u) => !(els && u.els.some((e) => els.includes(e))) && !(k && qKey(u.q) === k));
       report.filled.push({ q: q.slice(0, 90), value: value == null ? "" : String(value).slice(0, 60) });
     };
-    const miss = (f, q, why, el) => report.unfilled.push({ q: q.slice(0, 120), why, required: !!(el && isRequired(el, q)), el, els: f && f.els ? f.els : el ? [el] : [], sub: f && f.sub, kind: f && f.kind, labels: f && f.labels });
+    // A hidden twin of a question already filled (Handshake keeps backing inputs holding option ids) is not a miss.
+    const miss = (f, q, why, el) => (el && report.filled.some((x) => qKey(x.q) === qKey(q)) && isFilled({ el, els: f && f.els ? f.els : [el], sub: f && f.sub })) ? report.skipped.push({ q: ("duplicate: " + q).slice(0, 90) }) : report.unfilled.push({ q: q.slice(0, 120), why, required: !!(el && isRequired(el, q)), el, els: f && f.els ? f.els : el ? [el] : [], sub: f && f.sub, kind: f && f.kind, labels: f && f.labels });
 
     // Workday hides the preferred-name fields behind a checkbox. Tick it only when the profile has a
     // preferred name that differs from the legal first name.
@@ -857,6 +859,10 @@
   const kindOf = (f) => (f.kind === "check" ? "check" : f.kind === "text" ? "text" : f.kind === "file" ? null : "choice");
   const cleanQ = (q) => String(q || "").replace(/\s*\*\s*$/, "").trim();
   // A dropdown's empty state ("–Select–", "Select...", "--") is never an answer to save or reuse.
+  // Question key for matching the same question across passes (digits and spacing vary).
+  const qKey = (q) => norm(String(q || "")).replace(/[\d\s]+/g, " ").trim().slice(0, 60);
+  // Option ids and 0/1 flags are not answers ("4001523004"); years are.
+  const ID_LIKE = /^(0|1|\d{5,})$/;
   const PLACEHOLDER = /^[\s\-–—.]*((please )?(select|choose)( one| an option)?)?[\s\-–—.…]*$/i;
   function learnedFor(rawQ, f, el) {
     const T = TK(); if (!T || !LEARNED || !LEARNED.length) return null;
@@ -892,14 +898,21 @@
     if (el.tagName === "SELECT") { const o = el.selectedOptions[0]; return o && el.value ? o.text.trim() : ""; }
     return el.value || "";
   }
+  // Fields the user touched (real input, change or click; Formerly's own events are untrusted). Only these
+  // are remembered, so values from Formerly or a site's resume parser are never saved as the user's answers.
+  const TOUCHED = [];
+  for (const t of ["input", "change", "click"]) document.addEventListener(t, (e) => { if (e.isTrusted && !(e.target.closest && e.target.closest("[id^=job-autofill]"))) { TOUCHED.push(e.composedPath()[0] || e.target); if (TOUCHED.length > 300) TOUCHED.shift(); } }, true);
+  const touched = (u) => { const els = (u.els && u.els.length ? u.els : [u.el]).filter((e) => e && e.isConnected); if (!els.length) return false; const box = container(els); return TOUCHED.some((t) => els.includes(t) || els.some((e) => e.contains(t)) || (box && box.contains(t))); };
   const rememberable = (u) => { const k = kindOf(u); return !!k && !/cover letter|multi-select/.test(u.why) && u.sub !== "checks"; };
   let remTimer = null;
   function saveRemembered() {
     const r = PANEL && PANEL.report; if (!r || !PANEL.remember) return;
     const items = [];
     r.unfilled.forEach((u, i) => {
-      if (!PANEL.remember.get(i) || !rememberable(u) || !isFilled(u)) return;
-      const text = valueOf(u); if (!text || PLACEHOLDER.test(text)) return;
+      if (!PANEL.remember.get(i) || !rememberable(u) || !isFilled(u) || !touched(u)) return;
+      const text = valueOf(u); if (!text || PLACEHOLDER.test(text) || ID_LIKE.test(text.trim())) return;
+      // Formerly filled this question itself: that is its own answer, not one the user gave.
+      if (r.filled.some((x) => qKey(x.q) === qKey(u.q))) return;
       const q = cleanQ(u.q), nq = norm(q);
       const coSpecific = WHY_CO.test(nq) || (APP && APP.company && text.toLowerCase().includes(APP.company.toLowerCase()));
       items.push({ q, nq, kind: kindOf(u), text, company: coSpecific && APP ? APP.companyKey : null });
@@ -1345,9 +1358,9 @@
     if (el.type === "file") return !!(el.files && el.files.length);
     // Workday multi-select: the search box stays empty; the choice shows as a selected item beside it.
     if (el.getAttribute("data-uxi-widget-type") === "selectinput") { const box = el.closest("[data-automation-id^=formField]"); if (box && box.querySelector("[data-automation-id=selectedItem]")) return true; }
-    if (el.tagName === "SELECT") { const t = (el.selectedOptions[0] && el.selectedOptions[0].text) || ""; return !!el.value && !/^(select|choose|please|--)/i.test(t.trim()); }
-    if (u.sub === "combo" || el.getAttribute("role") === "combobox") return !!comboValue(el);
-    return !!String(el.value || "").trim();
+    if (el.tagName === "SELECT") { const t = (el.selectedOptions[0] && el.selectedOptions[0].text) || ""; return !!el.value && !PLACEHOLDER.test(t.trim()) && !/^(select|choose|please|--)/i.test(t.trim()) && !(el.selectedIndex === 0 && /^no answer$/i.test(t.trim())); }
+    if (u.sub === "combo" || el.getAttribute("role") === "combobox") { const v = comboValue(el); return !!v && !PLACEHOLDER.test(v.trim()); }
+    const v = String(el.value || "").trim(); return !!v && !PLACEHOLDER.test(v);
   }
   function focusEl(el) {
     if (!el || !el.isConnected) return;

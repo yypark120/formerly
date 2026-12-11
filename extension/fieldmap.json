@@ -49,17 +49,17 @@
       "not": "(authori[sz]ed|eligible|able|permitted) to work .{0,80}without .{0,20}sponsor"
     },
     {
-      "id": "work_auth",
-      "re": "authori[sz]ed to work|legally (authorized|eligible|able|permitted) to work|eligib(le|ility) to work|right to work|work authori[sz]ation|employment eligib",
-      "answer": "answers.work_authorized"
-    },
-    {
       "id": "citizen",
-      "re": "u\\.?s\\.? citizen|citizenship status|are you a citizen",
+      "re": "u\\.?s\\.? citizen|citizenship( status)?\\b|are you a citizen",
       "answer": "answers.us_citizen",
       "kinds": [
         "choice"
       ]
+    },
+    {
+      "id": "work_auth",
+      "re": "authori[sz]ed to work|legally (authorized|eligible|able|permitted) to work|eligib(le|ility) to work|right to work|work authori[sz]ation|employment eligib",
+      "answer": "answers.work_authorized"
     },
     {
       "id": "over18",
@@ -88,7 +88,7 @@
     },
     {
       "id": "onsite",
-      "re": "(able|willing) to work (from|at|in|out of) (our|the) .{0,40}office|(able|willing) to (work|commute|come|report)( to)? (on-?site|in[- ]person|in (the |our )?office|hybrid)|in-office (requirement|schedule)|on-?site (requirement|schedule|work)|hybrid (schedule|work|model)|work in person|willing (and|or) able to (work|commute|report|be)|based (out of|in) .{0,60}office|(commute|report) to (the|our) office|in[- ]office",
+      "re": "(able|willing) to work (from|at|in|out of) (our|the) .{0,40}office|(able|willing) to (work|commute|come|report)( to)? (on-?site|in[- ]person|in (the |our )?office|hybrid)|in-office (requirement|schedule)|on-?site (requirement|schedule|work)|hybrid (schedule|work|model)|work in person|willing (and|or) able to (work|commute|report|be)|based (out of|in) .{0,60}office|(commute|report) to (the|our) office|in[- ]office|in[- ]person attendance|attend .{0,30}in[- ]person",
       "answer": "answers.onsite",
       "kinds": [
         "choice",
@@ -213,7 +213,7 @@
     },
     {
       "id": "year_school",
-      "re": "year in school|class standing|current year|academic (year|standing|level)|school year|classification|year of study",
+      "re": "year in school|(what|which) year (are you )?(in|of) (school|college|your (degree|program|studies))|class standing|current year|academic (year|standing|level)|school year|classification|year of study",
       "answer": "education.year_in_school",
       "kinds": [
         "choice"
