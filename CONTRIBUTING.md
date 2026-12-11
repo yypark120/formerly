@@ -126,7 +126,7 @@ These apply to every change:
   user's computer.
 - Nothing a page's own scripts can reach may expose profile data. Page-message automation stays behind the
   "Allow scripts on the page to start a fill" setting, which is off by default.
-- The extension never clicks submit.
+- The extension never clicks submit. On Workday it may press Save and Continue between steps (the `next` selector in `fieldmap.json`), and only when no required field on the step is empty; a button labelled Submit, Apply or Review is never pressed.
 
 Before committing, search the diff for your own name, email, phone number and school.
 
@@ -146,6 +146,9 @@ The browser test copies `extension/` without git-ignored files, so a local `prof
 - stages, the results-by-resume table, and backup and restore
 - with the shipped manifest, nothing runs on other sites until access is granted
 - real application forms from Greenhouse, Lever and Ashby (`test/fixtures/ats/`, rendered markup captured with scripts removed) are recognized and filled
+- four Workday steps (`test/fixtures/workday/`: My Information, My Experience, application questions, self-identification) fill correctly, and the Next button is pressed on a finished step but never when it says Submit
+
+When you capture a new fixture, strip scripts and styles, remove every input value, reset dropdown buttons to "Select One", and search the file for your own details before committing.
 
 GitHub runs all of these on every push and pull request.
 

@@ -28,7 +28,7 @@ const cases = [
   ["Disability Status", "disability"], ["Gender", "gender"], ["Are you transgender?", "transgender"],
   ["How did you hear about this job?", "heard"], ["Are you willing to relocate?", "relocate"],
   ["Start date month", "edu_start_mo"], ["End date year", "edu_end_yr"], ["What is your graduation date?", "grad_date"],
-  ["What is your earliest available start date?", "start_date"], ["GPA", "gpa"], ["School", "school"], ["Degree", "degree"],
+  ["What is your earliest available start date?", "start_date"], ["When would you be available if an offer was accepted?", "start_date"], ["GPA", "gpa"], ["School", "school"], ["Degree", "degree"],
   ["Discipline", "discipline"], ["Still Student?", "enrolled"],
   ["I would like to receive SMS text messages about my application", "sms"],
   ["Desired salary", "SKIP"], ["Password", "SKIP"], ["Cover Letter", "SKIP"],
@@ -37,7 +37,7 @@ const cases = [
 ];
 const textCases = [["First Name", "first_name"], ["Legal Name", "legal_name"], ["Name", "full_name"], ["Preferred First Name", "pref_name"],
   ["Email", "email"], ["Phone", "phone"], ["LinkedIn Profile", "linkedin"], ["Address Line 1", "addr1"], ["City", "city"],
-  ["Postal Code", "zip"], ["Current location", "location"], ["If yes, please describe the nature of the activity", "if_yes_followup"]];
+  ["Postal Code", "zip"], ["Phone Extension", null], ["In the last 5 years, have you been an employee of a U.S. federal, state, or local government?", null], ["Country Phone Code", null], ["Current location", "location"], ["If yes, please describe the nature of the activity", "if_yes_followup"]];
 let fail = 0;
 for (const [q, want] of cases) { const got = rule(q); if (got !== want) { fail++; console.log("FAIL", want, "got", got, "|", q); } }
 for (const [q, want] of textCases) { const got = rule(q, "text"); if (got !== want) { fail++; console.log("FAIL(text)", want, "got", got, "|", q); } }

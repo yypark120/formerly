@@ -313,11 +313,11 @@ $("#resumeRows").addEventListener("click", async (e) => {
 });
 
 // ---------- settings ----------
-const DEF = { showPill: true, pillEverywhere: true, autoSteps: true, pageTrigger: false, coverTemplate: "" };
+const DEF = { showPill: true, pillEverywhere: true, autoSteps: true, autoNext: true, pageTrigger: false, coverTemplate: "" };
 
 async function loadSettings() {
   const s = await store.get(DEF);
-  for (const k of ["showPill", "autoSteps", "pageTrigger"]) $("#" + k).checked = s[k];
+  for (const k of ["showPill", "autoSteps", "autoNext", "pageTrigger"]) $("#" + k).checked = s[k];
   $("#pillEverywhere").checked = (await chrome.runtime.sendMessage({ type: "everywhere-state" }).catch(() => ({}))).on || false;
   $("#coverTemplate").value = s.coverTemplate;
 }
@@ -329,7 +329,7 @@ $("#pillEverywhere").onchange = async (e) => {
     if (ok) { await store.set({ pillEverywhere: true }); said("Saved."); }
   } else { await chrome.runtime.sendMessage({ type: "everywhere-off" }).catch(() => {}); said("Saved."); }
 };
-for (const k of ["showPill", "autoSteps", "pageTrigger"]) $("#" + k).onchange = (e) => { store.set({ [k]: e.target.checked }); said("Saved."); };
+for (const k of ["showPill", "autoSteps", "autoNext", "pageTrigger"]) $("#" + k).onchange = (e) => { store.set({ [k]: e.target.checked }); said("Saved."); };
 let tplTimer = null;
 $("#coverTemplate").oninput = () => { clearTimeout(tplTimer); tplTimer = setTimeout(() => { store.set({ coverTemplate: $("#coverTemplate").value }); said("Saved."); }, 500); };
 $("#rerunSetup").onclick = () => openSetup();

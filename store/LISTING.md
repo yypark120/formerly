@@ -8,7 +8,7 @@ Text to paste into the Chrome Web Store developer dashboard. Images are in this 
 
 **Summary** (from the manifest, 132 characters max): Fills job applications from your own profile, attaches the right resume and tracks what you applied to. Never clicks submit.
 
-**Description:**
+**Description:** Don't list the supported job sites by name here: the store rejected 3.1.0 for keyword spam over that list. Link to the README instead.
 
 ```
 Formerly fills job and internship applications from a profile stored in your browser.
@@ -24,7 +24,7 @@ Set it up once from your resume. On an application page, click Fill form (or pre
 • Tracks each application through assessment, interview and offer, and shows which resume gets the most responses
 • Backs up everything to one file, so you can move to another computer
 
-Works on Greenhouse, Lever, Ashby, Workday, iCIMS, SuccessFactors, Taleo, Oracle, SmartRecruiters, Workable, Jobvite, BambooHR, Breezy, JazzHR, Eightfold, Paylocity, Dayforce, Rippling, Handshake, and most plain application forms on company career sites.
+Works with the major job application systems and with most application forms on company career sites. The full list is on the project page.
 
 Private by design: everything stays in your browser. No account, no server, no analytics, and the extension makes no network requests. It uses no AI.
 

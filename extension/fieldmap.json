@@ -185,7 +185,7 @@
     },
     {
       "id": "start_date",
-      "re": "start date|available to start|earliest (start|available)|availability|when can you (start|begin)|date available",
+      "re": "start date|available to start|earliest (start|available)|availability|when can you (start|begin)|date available|when (would|will|could) you be available",
       "answer": "answers.start_date"
     },
     {
@@ -316,6 +316,7 @@
     {
       "id": "phone",
       "re": "phone|mobile|cell",
+      "not": "extension|\\bext\\b|\\bcode\\b",
       "answer": "identity.phone",
       "kinds": [
         "text"
@@ -358,7 +359,7 @@
       "id": "state",
       "re": "\\bstate\\b|province|region",
       "answer": "address.state",
-      "not": "united states|statement|country"
+      "not": "united states|statement|country|government|federal|state law|state or local|state, or local"
     },
     {
       "id": "zip",
@@ -458,8 +459,14 @@
         "[data-automation-id=countryDropdown], button[id$='country--country']": "address.country",
         "[data-automation-id=phone-number], input[id$='phoneNumber--phoneNumber']": "identity.phone_digits",
         "[data-automation-id=phone-device-type], button[id$='phoneNumber--phoneType']": "identity.phone_type",
-        "[data-automation-id=email], input[id$='--email']": "identity.email"
+        "[data-automation-id=email], input[id$='--email']": "identity.email",
+        "input[id*='preferredName'][id$='firstName']": "identity.preferred_name",
+        "input[name=linkedInAccount], input[id$='--linkedInAccount']": "identity.linkedin",
+        "input[type=checkbox][id$='-disabilityStatus']": "answers.disability"
       },
+      "preferred_toggle": "input[name=preferredCheck]",
+      "today_dates": "input[id*='dateSignedOn'][id$='-input']",
+      "next": "[data-automation-id=pageFooterNextButton]",
       "resume": "input[type=file][data-automation-id=file-upload-input-ref], input[type=file]",
       "title": "[data-automation-id=jobPostingHeader], h2, h1",
       "multi_step": true

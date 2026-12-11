@@ -46,6 +46,7 @@ If you know Git, you can clone the repository instead and load its `extension/` 
 
 - **Fill a form.** On an application, click **Fill form** at the bottom right or press **⌥⇧F**. On a page where the button doesn't show, click the toolbar icon. The panel lists what still needs you, required fields first; **⌥⇧N** jumps to the next one. **Check fields** reads every answer back from the page before you submit.
 - **Multi-page applications.** On Workday, iCIMS, Taleo and similar sites, each new step is filled when it loads. Repeating sections such as "Add work experience" and "Add education" are filled from the work history in your profile.
+- **Next step on Workday.** When a Workday step has nothing required left empty, Formerly clicks **Save and Continue** and fills the next step, so one click on Fill form takes you to the review page. It stops on any step that still needs you or shows an error. It never clicks **Submit**: you read the review page and send the application yourself. Turn it off with **Go to the next step when nothing required is left** in Settings.
 - **Resumes.** Add one resume or several in the **Profile** tab. For each posting, the extension compares the job title and posting text with each resume's text and with the role families it belongs to, and attaches the closest match. "Use for" keywords that appear in a job title win outright, and a **Default resume** covers postings that match nothing. You can switch resumes in the panel at any time.
 - **Saved answers.** When you type an answer to a question the extension didn't know, leave **Remember this answer** checked and it fills the same question next time. Answers that name a company are reused only for that company. Edit or delete them in **Saved answers**.
 - **Applications log.** Each form you fill is logged with the company, job title, link, date and the resume attached. When you submit, the log keeps the answers you sent and marks the application submitted once the confirmation page appears. Before you fill a job you've already applied to, or another job at the same company, the panel says so. Export the log as CSV or JSON, or import past applications so duplicate checks include them.
@@ -98,7 +99,7 @@ test/
   rules_test.mjs        offline checks for question rules and routing
   validate_roles.mjs    checks roles.json
   browser_test.mjs      loads the extension in headless Chromium and fills a mock application and saved job-site forms
-  fixtures/             the mock application and forms captured from Greenhouse, Lever and Ashby
+  fixtures/             the mock application, forms captured from Greenhouse, Lever and Ashby, and four Workday steps
   screenshots.mjs       regenerates docs/screenshots/ and store/ with a made-up profile
   build_harness.py      builds a stand-alone engine for testing on a page
 ```

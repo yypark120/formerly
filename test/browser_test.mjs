@@ -164,6 +164,69 @@ try {
     check(errs.length === 0, `${ats}: no page errors`, errs.join(" | "));
     await page.close();
   }
+
+  // 11. Workday: four steps captured from a real application (selected values reset), plus the Next button rule.
+  const WD = "https://micron.wd1.myworkdayjobs.com/en-US/External/job/Boise%2C-ID---Main-Site/Intern---Data-Science--SMAI_JR117444/apply/applyManually";
+  const wdPage = async (body) => {
+    await b2.context.unroute(WD).catch(() => {});
+    await b2.context.route(WD, (r) => r.fulfill({ contentType: "text/html", body }));
+    const pg = await b2.context.newPage();
+    const errs = errorsOf(pg);
+    await pg.goto(WD);
+    if (!(await attached(pg, "#job-autofill-pill"))) return { pg, errs, ok: false };
+    await pg.locator("#job-autofill-pill .go").click();
+    await attached(pg, "#job-autofill-panel");
+    await wait(2500);
+    return { pg, errs, ok: true };
+  };
+  const wdFix = (n) => readFileSync(join(ROOT, `test/fixtures/workday/${n}.html`), "utf8");
+  const val = (pg, sel) => pg.evaluate((s) => { const e = document.querySelector(s); return e ? (e.type === "checkbox" ? e.checked : e.type === "file" ? (e.files[0] ? e.files[0].name : "") : e.value) : null; }, sel);
+  const panelText = (pg) => pg.evaluate(() => document.getElementById("job-autofill-panel")?.shadowRoot?.textContent || "");
+  {
+    const { pg, errs, ok } = await wdPage(wdFix("my-information"));
+    check(ok, "workday: Fill form button appears");
+    check(await val(pg, "input[id$='legalName--firstName']") === "Alex", "workday: fills the legal first name");
+    check(await val(pg, "input[id$='phoneNumber--extension']") === "", "workday: leaves the phone extension empty");
+    check(await val(pg, "input[id$='--countryPhoneCode']") === "", "workday: leaves the country phone code search box alone");
+    check(errs.length === 0, "workday: no page errors on My Information", errs.join(" | "));
+    await pg.close();
+  }
+  {
+    const { pg } = await wdPage(wdFix("my-experience"));
+    check(await val(pg, "input[id$='--jobTitle']") === "Data Analyst Intern", "workday: fills the work experience title");
+    check(await val(pg, "input[id$='--location']") === "Springfield, IL", "workday: job location comes from the job, not the home address");
+    check(await val(pg, "input[id$='--startDate-dateSectionYear-input']") === "2026" && await val(pg, "input[id$='--startDate-dateSectionMonth-input']") === "06", "workday: fills the start month and year");
+    check(/\.pdf$/i.test(await val(pg, "input[data-automation-id=file-upload-input-ref]") || ""), "workday: attaches the resume");
+    check(await val(pg, "input[name=linkedInAccount]") === "https://www.linkedin.com/in/example", "workday: fills the LinkedIn question");
+    await pg.close();
+  }
+  {
+    const { pg } = await wdPage(wdFix("questions"));
+    const t = await panelText(pg);
+    check(/at least 18 years old/i.test(t) && !/Select One Required/.test(t), "workday: reads dropdown questions from their legend", t.slice(0, 200));
+    await pg.close();
+  }
+  {
+    const { pg } = await wdPage(wdFix("self-identify"));
+    const d = new Date();
+    const date = [await val(pg, "input[id$='dateSignedOn-dateSectionMonth-input']"), await val(pg, "input[id$='dateSignedOn-dateSectionDay-input']"), await val(pg, "input[id$='dateSignedOn-dateSectionYear-input']")].join("/");
+    check(date === [String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0"), d.getFullYear()].join("/"), "workday: signs the self-identification form with today's date", date);
+    const boxes = await pg.evaluate(() => [...document.querySelectorAll("input[type=checkbox][id$='-disabilityStatus']")].map((e) => (e.checked ? "x" : "-") + (e.labels[0] ? e.labels[0].textContent.trim().slice(0, 12) : "")));
+    check(boxes.filter((b) => b.startsWith("x")).length === 1 && boxes.some((b) => /^xI do not wan/.test(b)), "workday: ticks only the matching box of a pick-one group", boxes.join(","));
+    await pg.close();
+  }
+  // Next button: pressed when nothing required is left, never when it says Submit.
+  for (const [label, want] of [["Save and Continue", true], ["Submit", false]]) {
+    const body = `<!doctype html><html><body><h2>Intern - Example</h2><h3>My Information</h3><label for="fn">First Name*</label><input id="name--legalName--firstName" aria-required="true">
+      <label for="ln">Last Name*</label><input id="name--legalName--lastName" aria-required="true">
+      <label for="em">Email</label><input id="em" type="email"><button data-automation-id="pageFooterNextButton">${label}</button>
+      <script>document.querySelector("button").addEventListener("click", () => { document.body.dataset.pressed = (+document.body.dataset.pressed || 0) + 1; });</script></body></html>`;
+    const { pg } = await wdPage(body);
+    await wait(2500);
+    const pressed = await pg.evaluate(() => +document.body.dataset.pressed || 0);
+    check(want ? pressed === 1 : pressed === 0, want ? "workday: presses Save and Continue once the step is filled" : "workday: never presses Submit", `pressed ${pressed}`);
+    await pg.close();
+  }
 } finally {
   await b2.close();
 }

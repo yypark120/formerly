@@ -1,5 +1,5 @@
 // Formerly engine. Runs in ATS pages (and their iframes). Local only: no network calls.
-// Never clicks Submit, never presses Enter in form fields (one Workday search-box exception),
+// Never clicks Submit (it may press a multi-step form's Next / Save and Continue), never presses Enter in form fields (one Workday search-box exception),
 // never touches passwords / CAPTCHAs / account creation, never writes essays.
 (() => {
   if (window.__jobAutofillLoaded) return;
@@ -18,6 +18,8 @@
   let LEARNED = null; // answers the user saved on earlier applications
   let APP = null; // this application: { key, url, host, company, companyKey, title, ats, variant }
   let STEP = 1, STEP_SIG = "", LAST_RUN_END = 0, WATCHING = false;
+  // Ids of controls the work/education filler owns: Workday re-renders those blocks, so the elements change but the ids stay.
+  let REP_IDS = new Set();
   const WHY_CO = /\bwhy\b.{0,40}\b(us|company|join|work (at|for|here)|interested in (this|our))\b/;
   let handled = new WeakSet(); // fields this run has dealt with; reset every run so emptied fields get refilled
 
@@ -74,7 +76,8 @@
   }
   function jobTitle(fm, ats) {
     const sel = fm.ats[ats] && fm.ats[ats].title;
-    if (sel) for (const el of document.querySelectorAll(sel)) { const t = textOf(el); if (t && t.length < 160) return t; }
+    // Selectors are listed best first; querySelectorAll on the whole list would return page order instead.
+    if (sel) for (const one of sel.split(/,(?![^\[]*\])/)) for (const el of document.querySelectorAll(one)) { const t = textOf(el); if (t && t.length < 160) return t; }
     return document.title || "";
   }
 
@@ -101,6 +104,7 @@
     return { variant: def, reason: `no clear match → your default resume (${(r && r.variants && r.variants[def] && r.variants[def].label) || def})` };
   }
 
+  const groupOf = (id) => { const f = ((CFG && CFG.roles && CFG.roles.families) || []).find((x) => x.id === id); return f ? f.group : null; };
   function libraryRoute(lib, title, text) {
     if (lib.length === 1) return { variant: lib[0][0], reason: "your only uploaded resume" };
     const T = TK(), t = norm(title), body = norm(text).slice(0, 40000);
@@ -112,8 +116,10 @@
       const f = T ? T.fit(v.terms, title, text) : { score: 0, shared: [] };
       const tagged = new Set([...(v.fams || []), ...(T ? T.families(CFG.roles, v.label || "", "").filter((x) => x.title).map((x) => x.id) : [])]);
       const fam = pf.findIndex((p) => tagged.has(p.id));
-      const famBonus = fam < 0 ? 0 : [30, 15, 8][fam];
-      return { id, label: v.label || id, kt, fam: fam < 0 ? null : pf[fam].label, score: kt.length * 1000 + kb.length * 5 + famBonus + f.score, shared: f.shared };
+      // No resume for the exact family: a resume from the same group (data science → data analytics) still fits better than none.
+      const near = fam < 0 && pf.length && [...tagged].some((x) => groupOf(x) && groupOf(x) === groupOf(pf[0].id));
+      const famBonus = fam < 0 ? (near ? 5 : 0) : [30, 15, 8][fam];
+      return { id, label: v.label || id, kt, fam: fam < 0 ? (near ? pf[0].label : null) : pf[fam].label, score: kt.length * 1000 + kb.length * 5 + famBonus + f.score, shared: f.shared };
     }).sort((a, b) => b.score - a.score);
     const b = scored[0];
     if (!b.score) { const d = CFG.profile.resume.default || b.id; return { variant: d, reason: `no clear match → your default resume (${(CFG.profile.resume.variants[d] || {}).label || d})` }; }
@@ -186,6 +192,8 @@
     if (el.type === "file") return fileQuestion(el);
     let own = ownLabel(el);
     if (el.tagName === "SELECT" && own && norm(own) === norm(textOf(el))) own = "";
+    // Workday labels its dropdown buttons "Select One Required"; the question is in the fieldset legend.
+    if (own && /^(select one|select|choose one|choose)( required)?$/.test(norm(own))) own = "";
     if (own && own.length > 1) return own;
     const ph = (el.placeholder || (el.tagName === "SELECT" && el.options[0] && !el.options[0].value ? el.options[0].text : "") || "").replace(/\.\.\.|…/g, "").trim();
     const g = groupQuestion([el], []);
@@ -288,6 +296,17 @@
   }
 
   // ---------- low-level setters ----------
+  // Chrome skips focus and blur events while the window is in the background, and some sites
+  // (Workday) only keep a typed value when the field loses focus. Send the events ourselves then.
+  function focusIn(el) {
+    el.focus();
+    if (!document.hasFocus()) { el.dispatchEvent(new FocusEvent("focus")); el.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); }
+  }
+  function commit(el) {
+    if (!el.blur) return;
+    el.blur();
+    if (!document.hasFocus()) { el.dispatchEvent(new FocusEvent("blur")); el.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); }
+  }
   function setNative(el, value) {
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
@@ -332,16 +351,16 @@
     if (el.type === "tel" && el.closest("[class*=iti], .intl-tel-input")) v = String(v).replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
     const auto = el.getAttribute("aria-autocomplete") === "list" || el.id === "location-input";
     if (norm(el.value) === norm(v) && !auto) return true;
-    el.focus();
+    focusIn(el);
     if (auto && ans.search) {
       await typeChars(el, ans.search);
       const o = await waitOptions(el, 3000);
       TRACE.push(`auto ${el.id || el.name}: typed=${el.value} opts=${o.map((x) => x.text).join(";").slice(0, 120)}`);
       const m = o.length && pickOption(o, ans);
-      if (m) { realClick(m.el); await sleep(80); el.blur(); return true; }
+      if (m) { realClick(m.el); await sleep(80); commit(el); return true; }
       setNative(el, v);
     } else setNative(el, v);
-    el.blur();
+    commit(el);
     if (/date|mm\/|\/yyyy/i.test(el.placeholder + " " + el.type + " " + (el.getAttribute("aria-haspopup") || ""))) { key(document.activeElement || el, "Escape", 27); document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); document.body.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); }
     return norm(el.value) === norm(v) || !!el.value;
   }
@@ -390,7 +409,7 @@
     if (el.tagName === "BUTTON" || el.getAttribute("role") === "combobox" && el.tagName !== "INPUT") {
       realClick(el);
     } else {
-      el.focus();
+      focusIn(el);
       const ctl = el.closest("[class*=control]");
       if (ctl) ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
       key(el, "ArrowDown", 40);
@@ -401,14 +420,14 @@
       const term = ans.search || (ans.choices && ans.choices[0]) || ans.text;
       if (term) {
         setNative(el, term);
-        if (el.getAttribute("data-automation-id") === "searchBox") key(el, "Enter", 13); // Workday prompt search; does not submit
+        if (el.getAttribute("data-automation-id") === "searchBox" || el.getAttribute("data-uxi-widget-type") === "selectinput") key(el, "Enter", 13); // Workday prompt search; does not submit
         opts = await waitOptions(el, 2500);
         m = opts.length ? pickOption(opts, ans) : null;
       }
     }
     if (m) { m.el.scrollIntoView({ block: "nearest" }); realClick(m.el); await sleep(30); }
     else { if (el.tagName === "INPUT" && el.value) setNative(el, ""); key(el, "Escape", 27); }
-    if (el.blur) el.blur();
+    commit(el);
     return !!m;
   }
 
@@ -445,7 +464,10 @@
     input.files = dt.files;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    return input.files.length === 1;
+    if (input.files.length === 1) return true;
+    // Some sites (Workday) upload on change, then empty the input and list the file by name instead.
+    const box = input.closest("form") || document.body;
+    return !!(await waitFor(() => (box.textContent || "").includes(file.name), 4000));
   }
 
   // ---------- field discovery ----------
@@ -454,7 +476,7 @@
     const all = [...root.querySelectorAll("input, select, textarea, [role=combobox], button")];
     const radiosByName = new Map(), checksByName = new Map(), btnGroups = new Map();
     for (const el of all) {
-      if (handled.has(el)) continue;
+      if (handled.has(el) || (el.id && REP_IDS.has(el.id))) continue;
       if (el.closest("#job-autofill-panel")) continue;
       const tag = el.tagName, type = (el.type || "").toLowerCase();
       if (el.disabled || el.readOnly && tag !== "BUTTON" && el.getAttribute("role") !== "combobox") continue;
@@ -498,7 +520,7 @@
   // ---------- main ----------
   async function run(opts = {}) {
     const t0 = performance.now();
-    handled = new WeakSet();
+    handled = new WeakSet(); REP_IDS = new Set();
     const { profile, fieldmap: fm, routing } = await config();
     if (profile._blank || !(profile.identity && (profile.identity.email || profile.identity.first_name))) {
       chrome.runtime.sendMessage({ type: "open-apps", hash: "#setup" }).catch(() => {});
@@ -521,6 +543,24 @@
     const done = (f, q, value) => report.filled.push({ q: q.slice(0, 90), value: value == null ? "" : String(value).slice(0, 60) });
     const miss = (f, q, why, el) => report.unfilled.push({ q: q.slice(0, 120), why, required: !!(el && isRequired(el, q)), el, els: f && f.els ? f.els : el ? [el] : [], sub: f && f.sub, kind: f && f.kind, labels: f && f.labels });
 
+    // Workday hides the preferred-name fields behind a checkbox. Tick it only when the profile has a
+    // preferred name that differs from the legal first name.
+    const pn = profile.identity && profile.identity.preferred_name;
+    if (atsCfg.preferred_toggle && pn && norm(pn) !== norm(profile.identity.first_name || "")) {
+      const box = document.querySelector(atsCfg.preferred_toggle);
+      if (box) handled.add(box);
+      if (box && !box.checked && box.offsetParent !== null) { realClick(box); await sleep(600); }
+    }
+    // Self-identification forms ask for the date signed: today's date.
+    if (atsCfg.today_dates) {
+      const now = new Date(), parts = { year: String(now.getFullYear()), month: String(now.getMonth() + 1).padStart(2, "0"), day: String(now.getDate()).padStart(2, "0") };
+      const els = [...document.querySelectorAll(atsCfg.today_dates)].filter((e) => e.offsetParent !== null);
+      els.forEach((e) => handled.add(e));
+      const todo = els.filter((e) => !e.value).sort((a, b) => (/year/i.test(b.id) ? 1 : 0) - (/year/i.test(a.id) ? 1 : 0));
+      let n = 0;
+      for (const e of todo) { const k = /year/i.test(e.id) ? "year" : /month/i.test(e.id) ? "month" : /day/i.test(e.id) ? "day" : null; if (k && await fillText(e, { text: parts[k] })) n++; }
+      if (n) done(null, "Date signed", `${parts.month}/${parts.day}/${parts.year}`);
+    }
     // 1) files first: parsers (Lever) overwrite fields, so we fill text after.
     const files = discover(document).filter((f) => f.kind === "file");
     let waitAfterFiles = 0;
@@ -589,13 +629,21 @@
           if (!/^no\b/i.test(lastChoice || "")) { miss(f, rawQ, "follow-up to a Yes answer (yours)", el); continue; }
         } else if (f.kind === "text" && el.tagName === "TEXTAREA" && !["outside", "relatives", "learned"].includes(rule.id)) { miss(f, rawQ, "essay / free text (yours)", el); continue; }
         let ok = false, val = "";
+        // A checkbox that is one option of a group ("Yes, I have…" / "No, I do not…" / "I do not want to answer")
+        // is ticked only when its own label starts with the answer.
+        let checkWant = ans.check != null ? ans.check : /^yes/i.test(ans.text || "");
+        if (f.kind === "check" && ans.check == null) {
+          const own = norm(ownLabel(el)), grp = el.closest("fieldset, [role=group]");
+          const opts = [...new Set([ans.text, ...(ans.choices || [])].filter(Boolean).map(norm))];
+          if (own && grp && grp.querySelectorAll("input[type=checkbox]").length >= 2 && !rx(rule.re || "$^").test(own.split(" ").slice(0, 3).join(" ")))
+            checkWant = opts.some((c) => own === c || own.startsWith(c + " "));
+        }
         snap(f, els);
         const tf = performance.now();
         try {
           if (f.kind === "text") { ok = await fillText(el, ans); val = ans.text; }
           else if (f.kind === "check") {
-            const want = ans.check != null ? ans.check : /^yes/i.test(ans.text || "");
-            ok = fillCheck(el, want); val = want ? "checked" : "left unchecked";
+            ok = fillCheck(el, checkWant); val = checkWant ? "checked" : "left unchecked";
           } else if (f.sub === "select") { ok = fillSelect(el, ans); val = el.selectedOptions[0] && el.selectedOptions[0].text; }
           else if (f.sub === "combo") { ok = await fillCombo(el, ans); val = comboValue(el); }
           else if (f.sub === "radio") { ok = await fillRadios(els, ans, f.labels); val = f.labels[els.findIndex((r) => r.checked)]; }
@@ -608,7 +656,7 @@
         } catch (e) { ok = false; val = String(e).slice(0, 60); }
         const dt = performance.now() - tf; if (dt > 250) TRACE.push(`slow ${Math.round(dt)}ms ${f.sub || f.kind}: ${rawQ.slice(0, 40)}`);
         if (ok && f.kind === "choice") { lastChoice = String(val || ans.text || ""); choicesAnswered++; }
-        if (ok) LAST.push({ kind: f.kind, sub: f.sub, els, expect: f.kind === "check" ? (ans.check != null ? ans.check : /^yes/i.test(ans.text || "")) : val, q: rawQ });
+        if (ok) LAST.push({ kind: f.kind, sub: f.sub, els, expect: f.kind === "check" ? checkWant : val, q: rawQ });
         if (ok) done(f, rawQ, rule.id === "learned" ? "saved answer: " + val : val); else miss(f, rawQ, `no matching option for ${rule.id || rule.answer}`, el);
       }
       if (!choicesAnswered) break; // nothing answered that could reveal a follow-up question
@@ -620,6 +668,7 @@
     renderPanel(report);
     try { recordApp(report); watchSubmit(); watchSteps(routed.variant); } catch (e) { TRACE.push("track: " + e); }
     LAST_RUN_END = Date.now(); STEP_SIG = stepSig();
+    if (!opts.noAdvance) maybeAdvance(report, atsCfg).catch((e) => TRACE.push("advance: " + e));
     const out = { ...report, unfilled: report.unfilled.map(({ el, els, ...r }) => r), review: report.review.map(({ el, ...r }) => r) };
     out.trace = TRACE.splice(0);
     out.summary = `filled ${report.filled.length} / unfilled ${report.unfilled.length} (${report.unfilled.filter((u) => u.required).length} required) · ${report.variant} · ${report.ms} ms`;
@@ -693,7 +742,7 @@
   }
   // Questions and answers as they stand on the page right now.
   function snapshot() {
-    const keep = handled; handled = new WeakSet();
+    const keep = handled, keepRep = REP_IDS; handled = new WeakSet(); REP_IDS = new Set();
     const out = [];
     try {
       for (const f of discover(document)) {
@@ -702,7 +751,7 @@
         q = cleanQ(q); const v = valueOf({ ...f, els });
         if (q && v) out.push({ q: q.slice(0, 200), a: String(v).slice(0, 5000) });
       }
-    } finally { handled = keep; }
+    } finally { handled = keep; REP_IDS = keepRep; }
     return out;
   }
   const SUBMIT_RE = /^\s*(submit( (my |your )?application)?|apply( now)?|send( (my )?application)?|complete( (my )?application)?|finish( (my )?application)?|submit and apply)\s*$/i;
@@ -733,10 +782,13 @@
   // ---------- multi-step forms (Workday and other one-page apps) ----------
   // Field signature of the current step: ids/names/labels of visible fields.
   function stepSig() {
-    return [...document.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea")]
+    // Dropdown buttons count too: Workday question pages are mostly buttons, with no text fields.
+    const head = [...document.querySelectorAll("h2, h3")].find((h) => h.offsetParent && !h.closest("#job-autofill-panel") && /\S/.test(h.textContent));
+    return [...document.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea, button[aria-haspopup=listbox]")]
       .filter((e) => e.offsetParent && !e.closest("#job-autofill-panel"))
       .map((e) => e.id || e.name || ownLabel(e)).filter(Boolean).slice(0, 200)
-      .concat(["exp", "edu"].filter((k) => addButton(k)).map((k) => "add:" + k)).join("|");
+      .concat(["exp", "edu"].filter((k) => addButton(k)).map((k) => "add:" + k))
+      .concat(head ? ["h:" + norm(textOf(head)).slice(0, 60)] : []).join("|");
   }
   function watchSteps(variant) {
     if (WATCHING) return; WATCHING = true;
@@ -753,7 +805,8 @@
       // "My Experience" step that starts with only an upload and "Add" buttons). A follow-up question that
       // appears under an answer adds one or two fields and keeps the rest, so it does not count.
       const kept = now.filter((x) => before.has(x)).length;
-      const replaced = before.size >= 3 && kept === 0 && fresh.length >= 1;
+      const newHead = now.find((x) => x.startsWith("h:")), oldHead = [...before].find((x) => x.startsWith("h:"));
+      const replaced = (before.size >= 3 && kept === 0 && fresh.length >= 1) || (newHead && oldHead && newHead !== oldHead && fresh.length >= 2);
       if (!replaced && (fresh.length < 3 || fresh.length < now.length / 2)) return;
       const { autoSteps } = await chrome.storage.local.get({ autoSteps: true }).catch(() => ({ autoSteps: true }));
       if (!autoSteps) { STEP_SIG = sig; return; }
@@ -762,6 +815,48 @@
       guarded({ variant: ATTACHED || variant });
     };
     new MutationObserver(() => { if (!t) t = setTimeout(check, 800); }).observe(document.body || document.documentElement, { childList: true, subtree: true });
+  }
+
+  // ---------- next page ----------
+  // After a step is filled with nothing required left, press the site's Next / Save and Continue.
+  // Never a Submit, Apply or Review button: the last page always stays with the user.
+  let ADVANCES = 0;
+  const NEXT_OK = /^(save (and|&) continue|continue|next|next step|save and next)$/;
+  const NEXT_NEVER = /submit|apply|send|finish|review|complete|sign/;
+  function emptyRequired() {
+    const sel = "input[required], input[aria-required=true], select[required], select[aria-required=true], textarea[required], textarea[aria-required=true], button[aria-haspopup=listbox]";
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.offsetParent === null || el.closest("#job-autofill-panel, #job-autofill-pill, #job-autofill-launcher") || el.disabled) continue;
+      if (el.tagName === "BUTTON") { if (/required/i.test(el.getAttribute("aria-label") || "") && /^select one$/i.test(textOf(el).trim())) return el; continue; }
+      if (el.type === "radio") { if (el.name && !document.querySelector(`input[type=radio][name="${CSS.escape(el.name)}"]:checked`)) return el; continue; }
+      if (!isFilled({ el, els: [el] })) return el;
+    }
+    return null;
+  }
+  async function maybeAdvance(report, atsCfg) {
+    if (!atsCfg.multi_step || !atsCfg.next || window !== top) return;
+    const { autoNext } = await chrome.storage.local.get({ autoNext: true }).catch(() => ({ autoNext: true }));
+    if (!autoNext) return;
+    const say = (t, bad) => PANEL && PANEL.say && PANEL.say(t, bad);
+    const btn = [...document.querySelectorAll(atsCfg.next)].find((b) => b.offsetParent !== null && !b.disabled);
+    if (!btn) return;
+    const label = norm(textOf(btn) || btn.getAttribute("aria-label") || "");
+    if (NEXT_NEVER.test(label)) { say("Last step. Review the application, then submit it yourself."); return; }
+    if (!NEXT_OK.test(label)) return;
+    const req = report.unfilled.filter((u) => u.required && !isFilled(u));
+    if (req.length) { say(`${req.length} required ${req.length === 1 ? "field needs" : "fields need"} you before the next page.`); return; }
+    // Check the page itself too: a field the run skipped or the site reset must not be left behind.
+    const empty = emptyRequired();
+    if (empty) { say(`“${(fieldQuestion(empty) || "A required field").replace(/\s*\*\s*$/, "").slice(0, 60)}” still needs an answer before the next page.`); return; }
+    if (ADVANCES >= 15) return;
+    say("Everything required is filled. Going to the next page…");
+    const sig = stepSig();
+    await sleep(1500);
+    if (stepSig() !== sig || (PANEL && PANEL.report !== report)) return; // the page changed or the user started editing
+    ADVANCES++;
+    realClick(btn);
+    await sleep(5000);
+    if (stepSig() === sig) say("The site didn't move on. Check the page for errors, then click its next button.", true);
   }
 
   // ---------- repeating sections: work experience and education ----------
@@ -798,6 +893,17 @@
     }
     return out;
   }
+  // The heading of the section a button sits in ("Education" for Workday's bare "Add" button).
+  function sectionTitle(b) {
+    let c = b.parentElement;
+    for (let i = 0; i < 6 && c; i++, c = c.parentElement) {
+      const lb = c.getAttribute("aria-labelledby"); const byId = lb && document.getElementById(lb.split(/\s+/)[0]);
+      if (byId) return textOf(byId);
+      const hd = c.querySelector("h1,h2,h3,h4,h5,legend,[role=heading]");
+      if (hd) return textOf(hd);
+    }
+    return "";
+  }
   function addButton(kind, near) {
     const R = REP[kind];
     const btns = [...document.querySelectorAll("button, [role=button], a")].filter((b) => b.offsetParent !== null && !b.closest("#job-autofill-panel") && R.add.test((textOf(b) || b.getAttribute("aria-label") || "").trim()));
@@ -812,6 +918,8 @@
     if (!d || !d.year) return false;
     const T = TK(); const mn = T ? T.monthNum(d.month) : null; const mm = mn ? String(mn).padStart(2, "0") : "01";
     let ok = false;
+    // Year before month: Workday clears a month that loses focus while its year is still empty.
+    ctrls = [...ctrls].sort((a, b) => (/year/.test(labelFor(b)) ? 1 : 0) - (/year/.test(labelFor(a)) ? 1 : 0));
     for (const el of ctrls) {
       const l = labelFor(el) + " " + norm(textOf(container([el])).slice(0, 80));
       if (/month/.test(labelFor(el)) && mn) ok = (el.tagName === "SELECT" ? fillSelect(el, { text: T.MONTHS[mn - 1], choices: [T.MONTHS[mn - 1], T.MONTHS[mn - 1].slice(0, 3), mm, String(mn)] }) : await fillText(el, { text: mm })) || ok;
@@ -826,14 +934,16 @@
   async function fillBlock(kind, block, entry) {
     const R = REP[kind];
     const ctrls = [...block.querySelectorAll(CONTROL_SEL)].filter((e) => e.offsetParent !== null);
-    ctrls.forEach((e) => handled.add(e));
+    ctrls.forEach((e) => { handled.add(e); if (e.id) REP_IDS.add(e.id); });
     const dates = { start: [], end: [] };
     let n = 0;
     for (const el of ctrls) {
       if (el.tagName === "BUTTON" && !el.getAttribute("aria-haspopup")) continue;
       const own = labelFor(el);
       // Month/Year sub-fields take their meaning (From/To) from the group around them.
-      const ctx = /^(month|year|mm|yyyy)$/.test(own) ? norm(textOf(el.closest("fieldset, [role=group]") || container([el])).slice(0, 60)) + " " + own : own;
+      // Workday wraps each date in a group that only reads "MM / YYYY"; its ids say startDate / endDate.
+      const idHint = /start-?date|first-?year/i.test(el.id) ? " start" : /end-?date|last-?year/i.test(el.id) ? " end date" : "";
+      const ctx = /^(month|year|mm|yyyy)$/.test(own) ? norm(textOf(el.closest("fieldset, [role=group]") || container([el])).slice(0, 60)) + " " + own + idHint : own;
       const key = (R.fields.find(([, re]) => re.test(ctx)) || [])[0];
       if (!key) continue;
       if (key === "start" || key === "end") { dates[key].push(el); continue; }
@@ -841,7 +951,7 @@
       if (key === "current") { if (el.type === "checkbox") { fillCheck(el, !!entry.current); n++; } continue; }
       if (v == null || v === "") continue;
       const ans = { text: String(v), choices: entry[key + "_choices"] || [String(v)] };
-      const sub = el.tagName === "SELECT" ? "select" : el.getAttribute("role") === "combobox" || el.getAttribute("aria-haspopup") ? "combo" : "text";
+      const sub = el.tagName === "SELECT" ? "select" : el.getAttribute("role") === "combobox" || el.getAttribute("aria-haspopup") || el.getAttribute("data-uxi-widget-type") === "selectinput" ? "combo" : "text";
       const ok = sub === "select" ? fillSelect(el, ans) : sub === "combo" ? await fillCombo(el, ans) : await fillText(el, ans);
       if (ok) n++;
     }
@@ -856,7 +966,7 @@
       let bl = blocks(kind);
       // Plain education fields (no repeating section) are handled by the normal rules; only use the repeater
       // when entries exist or the page offers an explicit "Add education" button.
-      if (!bl.length && kind === "edu") { const b = addButton(kind); if (!b || !/educat|school|degree/i.test(textOf(b) + (b.getAttribute("aria-label") || ""))) continue; }
+      if (!bl.length && kind === "edu") { const b = addButton(kind); if (!b || !/educat|school|degree/i.test(textOf(b) + " " + (b.getAttribute("aria-label") || "") + " " + sectionTitle(b))) continue; }
       for (let i = 0; i < entries.length; i++) {
         if (i >= bl.length) {
           const add = addButton(kind, bl[bl.length - 1]); if (!add) break;
@@ -978,8 +1088,15 @@
     const el = els[0];
     if (u.sub === "radio" || u.sub === "checks") return els.some((x) => x.checked);
     if (u.sub === "buttons") return els.some((x) => x.getAttribute("aria-pressed") === "true" || x.getAttribute("aria-checked") === "true" || /\b(selected|active|checked)\b/i.test(x.className));
-    if (el.type === "checkbox") return el.checked;
+    if (el.type === "checkbox") {
+      if (el.checked) return true;
+      // One box of a pick-one group ("Yes…" / "No…" / "I do not want to answer"): any ticked box answers it.
+      const grp = el.closest("fieldset, [role=group]");
+      return !!(grp && grp.querySelectorAll("input[type=checkbox]").length >= 2 && grp.querySelector("input[type=checkbox]:checked"));
+    }
     if (el.type === "file") return !!(el.files && el.files.length);
+    // Workday multi-select: the search box stays empty; the choice shows as a selected item beside it.
+    if (el.getAttribute("data-uxi-widget-type") === "selectinput") { const box = el.closest("[data-automation-id^=formField]"); if (box && box.querySelector("[data-automation-id=selectedItem]")) return true; }
     if (el.tagName === "SELECT") { const t = (el.selectedOptions[0] && el.selectedOptions[0].text) || ""; return !!el.value && !/^(select|choose|please|--)/i.test(t.trim()); }
     if (u.sub === "combo" || el.getAttribute("role") === "combobox") return !!comboValue(el);
     return !!String(el.value || "").trim();
@@ -1177,7 +1294,7 @@
     let tm = null;
     const onEdit = (e) => { if (e.composedPath && e.composedPath().includes(host)) return; clearTimeout(tm); tm = setTimeout(refresh, 150); };
     document.addEventListener("input", onEdit, true); document.addEventListener("change", onEdit, true); document.addEventListener("click", onEdit, true);
-    PANEL = { host, report, onEdit, refresh };
+    PANEL = { host, report, onEdit, refresh, say };
     PANEL.wrap = wrap;
     DRAFTS.clear();
     PANEL.remember = new Map(report.unfilled.map((u, i) => [i, true]));
