@@ -8,15 +8,30 @@ It works on Greenhouse, Lever, Ashby, Workday, iCIMS, SuccessFactors, Taleo, Ora
 
 ## Install
 
-1. Download or clone this repository.
-2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension/` folder.
-3. A setup screen opens. It takes about three minutes:
-   - **Upload your resume.** The PDF or Word file is read on your computer (PDFs with a bundled copy of pdf.js) and fills in your contact details, education and work history. Check each field and fix anything it got wrong.
-   - **What a resume doesn't say.** Address, work authorization, sponsorship, availability, and the voluntary self-identification questions (gender, race, veteran and disability status, and others). Each self-ID question defaults to "I don't wish to answer".
-   - **Your data.** How storage works (see Privacy below).
-4. Pin the extension from Chrome's extensions menu.
+Formerly isn't in the Chrome Web Store, so you add it to Chrome yourself. It takes about two minutes. These steps are for Chrome; Edge, Brave and other Chromium browsers have the same options.
 
-To see the setup again, click **Setup guide** at the top of the extension's page, or in the toolbar launcher.
+**[Download Formerly.zip](https://github.com/yypark120/formerly/releases/latest/download/Formerly.zip)**
+
+1. **Unzip the download.** On a Mac, double-click `Formerly.zip`. On Windows, right-click it and choose **Extract All**. You get a folder named `Formerly`.
+2. **Move the `Formerly` folder somewhere permanent,** such as your Documents folder. Chrome runs the extension from this folder, so if you delete it or empty your Downloads, the extension stops working.
+3. **Open the extensions page.** Type `chrome://extensions` in the address bar and press Enter. (In Edge, `edge://extensions`.)
+4. **Turn on Developer mode** with the switch at the top right of that page.
+5. **Click Load unpacked** at the top left, select the `Formerly` folder, and click **Select**.
+6. **Pin it.** Click the puzzle-piece icon to the right of the address bar, then the pin next to Formerly.
+
+When you load it, a setup screen opens in a new tab. It takes about three minutes:
+
+- **Upload your resume.** The PDF or Word file is read on your computer (PDFs with a bundled copy of pdf.js) and fills in your contact details, education and work history. Check each field and fix anything it got wrong.
+- **What a resume doesn't say.** Address, work authorization, sponsorship, availability, and the voluntary self-identification questions (gender, race, veteran and disability status, and others). Each self-ID question defaults to "I don't wish to answer".
+- **Your data.** How storage works (see Privacy below).
+
+To see the setup again, click **Setup guide** at the top of the extension's page, or in the toolbar menu.
+
+### Updating
+
+Download the new `Formerly.zip`, unzip it, and replace the old `Formerly` folder with the new one in the same place. Then open `chrome://extensions` and click the circular reload arrow on the Formerly card. Your profile and applications log are kept, as long as the folder stays where it was.
+
+If you know Git, you can clone the repository instead and load its `extension/` folder.
 
 ## Using it
 
@@ -40,7 +55,7 @@ To see the setup again, click **Setup guide** at the top of the extension's page
 
 The Profile tab saves a JSON profile in the browser. **Export JSON** shows the full format, including settings the form doesn't cover: the exact wording accepted for each answer, and approved essay answers in `answer_bank` that fill matching prompts. Edit the file and load it back with **Load JSON**.
 
-You can also keep the profile and resumes in the extension folder, which suits people who manage several resume versions in files. Copy `extension/profile.example.json` to `extension/profile.json`, put PDFs in `extension/resumes/`, and list them under `resume.variants`. `routing.json` then picks between them by job title and posting wording. Both paths are git-ignored. A profile saved in the browser takes priority over the folder file.
+You can also keep the profile and resumes in the extension folder (the unzipped `Formerly` folder, or `extension/` in a clone), which suits people who manage several resume versions in files. Copy `profile.example.json` to `profile.json` in that folder, put PDFs in a `resumes` folder inside it, and list them under `resume.variants`. `routing.json` then picks between them by job title and posting wording. Both paths are git-ignored. A profile saved in the browser takes priority over the folder file. When you update, copy `profile.json` and `resumes` into the new folder.
 
 ## Files
 
@@ -61,6 +76,7 @@ extension/
   theme.js, fonts/      theme bootstrap and the Geist variable font (OFL)
   vendor/pdfjs/         pdf.js 4.10.38 (Apache-2.0), used to read resume PDFs
 claude/                 snippets a browser-automation agent can run on a page to fill or verify (needs the automation setting)
+release.sh              builds Formerly.zip from the committed extension/ folder and publishes a GitHub Release
 test/
   rules_test.mjs        offline checks for question rules and routing: node test/rules_test.mjs
   validate_roles.mjs    checks roles.json: node test/validate_roles.mjs
