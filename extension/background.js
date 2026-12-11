@@ -265,7 +265,7 @@ async function sessionCheck(tabId, host) {
 async function learnSave(items) {
   const list = (await get("learned")) || [];
   for (const it of items || []) {
-    if (!it || !it.q || it.text == null || String(it.text).trim() === "") continue;
+    if (!it || !it.q || it.text == null || /^[\s\-–—.]*((please )?(select|choose)( one| an option)?)?[\s\-–—.…]*$/i.test(String(it.text))) continue; // empty or a dropdown placeholder
     const i = list.findIndex((x) => x.nq === it.nq && x.kind === it.kind);
     const row = { id: i >= 0 ? list[i].id : crypto.randomUUID(), q: it.q, nq: it.nq, kind: it.kind, text: String(it.text).slice(0, 5000), company: it.company || null, saved: new Date().toISOString(), uses: i >= 0 ? list[i].uses || 0 : 0 };
     if (i >= 0) list[i] = row; else list.unshift(row);

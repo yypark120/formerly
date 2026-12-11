@@ -240,13 +240,15 @@
       a = {};
       for (const [k, p] of Object.entries(rule.compose)) a[k] = get(profile, p);
     } else {
-      const v = get(profile, rule.answer);
+      const v = get(profile, rule.answer) ?? rule.default;
       if (v == null) return null;
       if (typeof v === "string") a = { text: v, choices: [v] };
       else if (typeof v === "number") a = { text: String(v), numeric: v, choices: [String(v)] };
       else if (Array.isArray(v)) a = { text: v[0], choices: v };
       else a = { ...v };
     }
+    // "Ethnicity" can list races or just Hispanic / Not Hispanic: offer both answers' choices.
+    if (rule.also && a) { const w = get(profile, rule.also); if (w) a = { ...a, choices: [...(a.choices || []), ...(typeof w === "string" ? [w] : Array.isArray(w) ? w : w.choices || [w.text])] }; }
     if (a.enabled === false) return null;
     if (a.text == null && a.choices) a.text = a.choices[0];
     if (!a.choices && a.text != null) a.choices = [a.text];
@@ -263,6 +265,13 @@
       const want = +g[3] * 12 + (g[2] && T.monthNum(g[2]) ? T.monthNum(g[2]) : g[1] === "after" ? 12 : 1);
       const have = +e.end_year * 12 + (T.monthNum(e.end_month) || 6);
       return yn("grad_before", g[1] === "after" ? have > want : g[1] === "by" ? have <= want : have < want);
+    }
+    // "Is your graduation date between December 2027 and August 2028?"
+    const b = nq.match(/\bgraduat\w*\b.{0,40}?\bbetween\s+(?:([a-z]+)\.?\s+)?(\d{4})\s+(?:and|-|to)\s+(?:([a-z]+)\.?\s+)?(\d{4})\b/);
+    if (b && e.end_year && T) {
+      const lo = +b[2] * 12 + (b[1] && T.monthNum(b[1]) ? T.monthNum(b[1]) : 1), hi = +b[4] * 12 + (b[3] && T.monthNum(b[3]) ? T.monthNum(b[3]) : 12);
+      const have = +e.end_year * 12 + (T.monthNum(e.end_month) || 6);
+      return yn("grad_between", have >= lo && have <= hi);
     }
     // "Did you graduate?" / "Have you graduated?": not until the graduation date has passed.
     if (/^(did|have) you graduate(d)?\b/.test(nq) && e.end_year && T) {
@@ -355,8 +364,10 @@
     }
     const cands = (ans.choices || []).filter(Boolean).map(norm);
     for (const c of cands) { const o = list.find((x) => x.n === c); if (o) return o; }
-    for (const c of cands) { const re = new RegExp(`^${esc(c)}\\b`); const o = list.find((x) => re.test(x.n)); if (o) return o; }
-    for (const c of cands) { if (c.length < 4) continue; const re = new RegExp(`\\b${esc(c)}\\b`); const o = list.find((x) => re.test(x.n)); if (o) return o; }
+    // Among partial matches take the shortest: "United States" should pick "United States of America", not "United States Minor Outlying Islands".
+    const shortest = (re) => list.filter((x) => re.test(x.n)).sort((a, b) => a.n.length - b.n.length)[0];
+    for (const c of cands) { const o = shortest(new RegExp(`^${esc(c)}\\b`)); if (o) return o; }
+    for (const c of cands) { if (c.length < 4) continue; const o = shortest(new RegExp(`\\b${esc(c)}\\b`)); if (o) return o; }
     return null;
   }
 
@@ -408,7 +419,9 @@
     el.dispatchEvent(new MouseEvent("mousedown", o));
     el.dispatchEvent(new PointerEvent("pointerup", o));
     el.dispatchEvent(new MouseEvent("mouseup", o));
-    el.click();
+    // A mouse click reports detail 1 (el.click() reports 0, which BambooHR's menus treat as a keyboard
+    // click and ignore). Dispatching a click event still runs the default action (toggle, follow, submit).
+    el.dispatchEvent(new PointerEvent("click", { ...o, detail: 1, isPrimary: true, pointerType: "mouse" }));
   }
   const isSubmitish = (el) => (el.tagName === "BUTTON" ? el.getAttribute("type") === "submit" : el.type === "submit") || /^(submit|apply|send|next|continue|save|sign ?in|log ?in|create account)\b/i.test(textOf(el));
 
@@ -481,7 +494,7 @@
     if (el.tagName === "BUTTON") return textOf(el);
     return el.value || "";
   }
-  async function fillCombo(el, ans) {
+  async function fillCombo(el, ans, retry = true) {
     const cur = comboValue(el);
     if (cur && pickOption([{ el, text: cur }], ans)) return true;
     if (el.tagName === "BUTTON" || el.getAttribute("role") === "combobox" && el.tagName !== "INPUT") {
@@ -492,7 +505,8 @@
       if (ctl) ctl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
       key(el, "ArrowDown", 40);
     }
-    let opts = await waitOptions(el, 300, 40);
+    // Button dropdowns (BambooHR, Workday) may animate their menu in; returns as soon as options show.
+    let opts = await waitOptions(el, el.tagName === "BUTTON" ? 1500 : 700, 40);
     let m = opts.length ? pickOption(opts, ans) : null;
     if (!m && el.tagName === "INPUT") {
       const term = ans.search || (ans.choices && ans.choices[0]) || ans.text;
@@ -501,11 +515,16 @@
         if (el.getAttribute("data-automation-id") === "searchBox" || el.getAttribute("data-uxi-widget-type") === "selectinput") key(el, "Enter", 13); // Workday prompt search; does not submit
         opts = await waitOptions(el, 2500);
         m = opts.length ? pickOption(opts, ans) : null;
+        // The first search term can filter out the right option ("I am not a protected veteran" hides
+        // "I am not a veteran"). Clear it and read the full list again.
+        if (!m) { setNative(el, ""); key(el, "ArrowDown", 40); opts = await waitOptions(el, 700, 40); m = opts.length ? pickOption(opts, ans) : null; }
       }
     }
     if (m) { m.el.scrollIntoView({ block: "nearest" }); realClick(m.el); await sleep(30); }
     else { if (el.tagName === "INPUT" && el.value) setNative(el, ""); key(el, "Escape", 27); }
     commit(el);
+    // Eightfold: the previous question's menu can still be closing, so the click may land there. Check, then retry once.
+    if (m && retry && el.tagName === "INPUT" && !comboValue(el)) { key(el, "Escape", 27); await sleep(250); return fillCombo(el, ans, false); }
     return !!m;
   }
 
@@ -623,7 +642,12 @@
       el.setAttribute("data-autofill-cover-letter", "pending");
       report.cover_letters.push({ type, label: String(label).slice(0, 120), selector: el.id ? "#" + CSS.escape(el.id) : '[data-autofill-cover-letter="pending"]', required: isRequired(el, label) });
     };
-    const done = (f, q, value) => report.filled.push({ q: q.slice(0, 90), value: value == null ? "" : String(value).slice(0, 60) });
+    const done = (f, q, value) => {
+      // A later pass filled a field an earlier pass could not (its options were still loading): drop the stale miss.
+      const els = f && (f.els || [f.el]);
+      if (els) report.unfilled = report.unfilled.filter((u) => !u.els.some((e) => els.includes(e)));
+      report.filled.push({ q: q.slice(0, 90), value: value == null ? "" : String(value).slice(0, 60) });
+    };
     const miss = (f, q, why, el) => report.unfilled.push({ q: q.slice(0, 120), why, required: !!(el && isRequired(el, q)), el, els: f && f.els ? f.els : el ? [el] : [], sub: f && f.sub, kind: f && f.kind, labels: f && f.labels });
 
     // Workday hides the preferred-name fields behind a checkbox. Tick it only when the profile has a
@@ -655,7 +679,10 @@
       const COVER = /cover\s*letter|letter of (interest|intent|motivation)|motivation(al)? letter/;
       const classify = (t) => (COVER.test(t) ? "cover" : /transcript/.test(t) ? "transcript" : /resume|\bcv\b/.test(t) ? "resume" : null);
       // The site's resume input is the first element its selector matches (Jobvite's selector is just input[type=file]).
-      const primary = atsCfg.resume && f.el === files.map((x) => x.el).find((x) => x.matches(atsCfg.resume.split(",")[0]));
+      // Not when that input is labeled for a transcript or cover letter (Handshake drops the resume input once one is attached).
+      const labeled = classify(own) || classify(around);
+      const primary = atsCfg.resume && f.el === files.map((x) => x.el).find((x) => x.matches(atsCfg.resume.split(",")[0]))
+        && !(labeled && labeled !== "resume" && !/resume|\bcv\b/.test(own + " " + around));
       if (atsCfg.ignore_files && !primary && rx(atsCfg.ignore_files).test(around)) { report.skipped.push({ q: "autofill-from-resume upload (ignored)" }); continue; }
       let which = primary ? "resume" : classify(own) || classify(around) || (atsCfg.resume && f.el.matches(atsCfg.resume) && /attach|upload/.test(around) ? "resume" : null);
       // One resume per form: a second upload that is "resume" only by the catch-all selector (Jobvite's
@@ -677,11 +704,11 @@
     try { await fillRepeaters(profile, report, done); } catch (e) { TRACE.push("repeaters: " + e); }
     let lastChoice = "";
     const PART_DONE = new WeakSet();
-    // 2) two passes so dependent questions (e.g. race after Hispanic) get filled
-    for (let pass = 0; pass < 3; pass++) {
+    // 2) repeated passes so dependent questions (e.g. race after Hispanic) get filled
+    for (let pass = 0; pass < 5; pass++) {
       const fields = discover(document).filter((f) => f.kind !== "file");
       if (!fields.length) break;
-      let choicesAnswered = 0;
+      let answered = 0;
       for (const f of fields) {
         const els = (f.els || [f.el]).filter((e) => e.isConnected);
         if (!els.length) continue;
@@ -761,11 +788,12 @@
           }
         } catch (e) { ok = false; val = String(e).slice(0, 60); }
         const dt = performance.now() - tf; if (dt > 250) TRACE.push(`slow ${Math.round(dt)}ms ${f.sub || f.kind}: ${rawQ.slice(0, 40)}`);
-        if (ok && f.kind === "choice") { lastChoice = String(val || ans.text || ""); choicesAnswered++; }
+        if (ok) answered++;
+        if (ok && f.kind === "choice") { lastChoice = String(val || ans.text || ""); }
         if (ok && !part) LAST.push({ kind: f.kind, sub: f.sub, els, expect: f.kind === "check" ? checkWant : val, q: rawQ });
         if (ok) done(f, rawQ, rule.id === "learned" ? "saved answer: " + val : val); else miss(f, rawQ, `no matching option for ${rule.id || rule.answer}`, el);
       }
-      if (!choicesAnswered) break; // nothing answered that could reveal a follow-up question
+      if (!answered) break; // nothing answered that could reveal a follow-up question (Eightfold shows phone type only after the number)
       await waitQuiet(pass === 0 ? 200 : 120, 60);
     }
 
@@ -828,6 +856,8 @@
   // ---------- saved answers (learned from what the user typed) ----------
   const kindOf = (f) => (f.kind === "check" ? "check" : f.kind === "text" ? "text" : f.kind === "file" ? null : "choice");
   const cleanQ = (q) => String(q || "").replace(/\s*\*\s*$/, "").trim();
+  // A dropdown's empty state ("–Select–", "Select...", "--") is never an answer to save or reuse.
+  const PLACEHOLDER = /^[\s\-–—.]*((please )?(select|choose)( one| an option)?)?[\s\-–—.…]*$/i;
   function learnedFor(rawQ, f, el) {
     const T = TK(); if (!T || !LEARNED || !LEARNED.length) return null;
     const kind = kindOf(f); if (!kind) return null;
@@ -838,7 +868,7 @@
       const sc = r.nq === nq ? 1 : T.jaccard(r.q, q);
       if (sc > bs) { bs = sc; best = r; }
     }
-    if (!best || bs < 0.8) return null;
+    if (!best || bs < 0.8 || PLACEHOLDER.test(best.text)) return null;
     // Answers tied to one company ("Why Acme?") are reused only at that company.
     if (best.company && APP && best.company !== APP.companyKey) return null;
     if (kind === "text") {
@@ -869,7 +899,7 @@
     const items = [];
     r.unfilled.forEach((u, i) => {
       if (!PANEL.remember.get(i) || !rememberable(u) || !isFilled(u)) return;
-      const text = valueOf(u); if (!text) return;
+      const text = valueOf(u); if (!text || PLACEHOLDER.test(text)) return;
       const q = cleanQ(u.q), nq = norm(q);
       const coSpecific = WHY_CO.test(nq) || (APP && APP.company && text.toLowerCase().includes(APP.company.toLowerCase()));
       items.push({ q, nq, kind: kindOf(u), text, company: coSpecific && APP ? APP.companyKey : null });

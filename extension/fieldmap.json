@@ -22,9 +22,31 @@
       "answer": "answers.sanctions"
     },
     {
+      "id": "student_visa",
+      "re": "\\bf-?1\\b|\\bj-?1\\b|\\bcpt\\b|\\bopt\\b(?! ?-?(in|out)\\b)|student visa",
+      "answer": "answers.sponsorship",
+      "kinds": [
+        "choice",
+        "check"
+      ]
+    },
+    {
+      "id": "noncompete",
+      "re": "non-?compete|non-?solicitation|restrictive covenant",
+      "answer": "answers.noncompete",
+      "default": [
+        "No"
+      ],
+      "kinds": [
+        "choice",
+        "check"
+      ]
+    },
+    {
       "id": "sponsorship",
       "re": "sponsor|visa|h-?1b|immigration (status|support)",
-      "answer": "answers.sponsorship"
+      "answer": "answers.sponsorship",
+      "not": "(authori[sz]ed|eligible|able|permitted) to work .{0,80}without .{0,20}sponsor"
     },
     {
       "id": "work_auth",
@@ -46,12 +68,12 @@
     },
     {
       "id": "prior_emp",
-      "re": "(previously|ever|formerly|currently or previously) (been )?(employed|worked|work)|former (employee|worker|contractor)|worked (for|at|with) .{0,40}(before|previously|in the past)|(are|were) you (a )?(current|former) (employee|worker)|(have you|did you) (ever )?(previously )?applied (for a (job|position) |for a role )?(with|to|at) (us|this company|.{0,40}) before|previously applied",
+      "re": "(previously|ever|formerly|currently or previously) (been )?(employed|worked|work)|former (employee|worker|contractor)|worked (for|at|with) .{0,40}(before|previously|in the past)|(are|were) you (a )?(current|former|previous) (employee|worker)|(have you|did you) (ever )?(previously )?applied (for a (job|position) |for a role )?(with|to|at) (us|this company|.{0,40}) before|previously applied",
       "answer": "answers.prior_employment"
     },
     {
       "id": "relatives",
-      "re": "relative|related to|family member|conflict of interest|government official|public official|close (personal )?relationship|know (any|someone)|personal relationship",
+      "re": "relative|related to|family member|conflict of interest|government official|public official|close (personal )?relationship|know (any|someone)|personal relationship|role on a board|business interest in a (company|competitor)|outside business (activity|interest)",
       "answer": "answers.relatives_conflict"
     },
     {
@@ -84,7 +106,7 @@
     },
     {
       "id": "enrolled",
-      "re": "currently (enrolled|pursuing|a student|attending)|are you (a )?(current )?student|still (a )?student",
+      "re": "currently (and actively )?(enrolled|pursuing|a student|attending)|actively enrolled|are you (a )?(current )?student|still (a )?student",
       "answer": "answers.enrolled_student",
       "kinds": [
         "choice",
@@ -114,7 +136,8 @@
     {
       "id": "race",
       "re": "\\brace\\b|ethnicity|racial",
-      "answer": "answers.race"
+      "answer": "answers.race",
+      "also": "answers.hispanic"
     },
     {
       "id": "veteran",
@@ -283,7 +306,7 @@
     },
     {
       "id": "full_name",
-      "re": "^(your )?(full )?name\\b",
+      "re": "^(your )?(full )?name\\b|\\bfull name$",
       "answer": "identity.full_name",
       "kinds": [
         "text"
@@ -309,6 +332,13 @@
       "id": "phone_type",
       "re": "phone (device )?type|type of phone",
       "answer": "identity.phone_type",
+      "default": [
+        "Mobile",
+        "Cell",
+        "Cell Phone",
+        "Mobile Phone",
+        "Personal"
+      ],
       "kinds": [
         "choice"
       ]
@@ -342,7 +372,10 @@
       "id": "addr1",
       "re": "address( line)? ?1|street|^address$|mailing address|home address",
       "answer": "address.line1",
-      "kinds": ["text", "choice"]
+      "kinds": [
+        "text",
+        "choice"
+      ]
     },
     {
       "id": "city",
@@ -472,7 +505,9 @@
     },
     "smartrecruiters": {
       "hosts": "smartrecruiters\\.com",
-      "selectors": { "input[data-sr-id=location-autocomplete-search-search-input]": "location" },
+      "selectors": {
+        "input[data-sr-id=location-autocomplete-search-search-input]": "location"
+      },
       "ignore_files": "easy apply|autocomplete your application",
       "resume": "input[type=file][name*=resume i], input[type=file][id*=resume i], input[type=file]",
       "title": "h1.job-title, [data-test=job-title], h1"
