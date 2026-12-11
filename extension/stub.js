@@ -18,7 +18,9 @@
   if (!window.__jobAutofill) for (const id of ["job-autofill-pill", "job-autofill-panel", "job-autofill-launcher"]) { const n = document.getElementById(id); if (n) { n.id = id + "-stale"; n.style.setProperty("display", "none", "important"); n.remove(); } }
   const VERSION = (() => { try { return chrome.runtime && chrome.runtime.getManifest ? chrome.runtime.getManifest().version : ""; } catch (e) { return ""; } })();
   const isTop = window === top;
-  const fields = () => document.querySelectorAll("input:not([type=hidden]):not([type=search]):not([type=submit]):not([type=button]), select, textarea");
+  // Counts controls inside open shadow roots too (SmartRecruiters' form is all web components).
+  const deep = (root, sel) => { const out = [...root.querySelectorAll(sel)]; for (const n of root.querySelectorAll("*")) if (n.shadowRoot) out.push(...deep(n.shadowRoot, sel)); return out; };
+  const fields = () => deep(document, "input:not([type=hidden]):not([type=search]):not([type=submit]):not([type=button]), select, textarea");
   // Off-ATS pages need more than three inputs: an email field plus a resume upload or "apply / application" wording.
   const looksLikeApplication = () => {
     if (fields().length < 4 || !document.querySelector("input[type=email], input[name*=email i], input[id*=email i], input[autocomplete=email]")) return false;
@@ -26,7 +28,9 @@
     const words = /submit (your |my )?application|apply (now|for this)|application form|resume|curriculum vitae/i.test((document.querySelector("form") || document.body || {}).innerText || "");
     return file || words;
   };
-  const hasForm = () => KNOWN ? fields().length >= 3 : looksLikeApplication();
+  // A job board's own search page (keyword box plus filter dropdowns) is not an application.
+  const isJobSearch = () => deep(document, "input").some((e) => e.offsetParent && (e.type === "search" || /search (for )?(jobs|positions|openings|roles)|keyword/i.test((e.placeholder || "") + " " + (e.getAttribute("aria-label") || "")))) && !deep(document, "input[type=email], input[type=tel], input[type=file]").length;
+  const hasForm = () => KNOWN ? fields().length >= 3 && !isJobSearch() : looksLikeApplication();
   const isLogin = () => [...document.querySelectorAll("input[type=password]")].some((e) => e.offsetParent);
 
   async function engine() {

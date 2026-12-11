@@ -7,18 +7,22 @@ const norm = (s) => s.replace(/\*/g, " ").replace(/\s+/g, " ").trim().toLowerCas
 const rule = (q, kind = "choice") => {
   const n = norm(q);
   if (new RegExp(fm.skip, "i").test(n)) return "SKIP";
-  for (const r of fm.rules) {
-    if (r.kinds && !r.kinds.includes(kind)) continue;
-    if (!new RegExp(r.re, "i").test(n)) continue;
-    if (r.not && new RegExp(r.not, "i").test(n)) continue;
-    if (r.maxlen && n.length > r.maxlen) continue;
-    return r.id;
+  const q1 = n.indexOf("?") > 15 ? n.slice(0, n.indexOf("?") + 1) : null;
+  for (const t of q1 && q1.length < n.length ? [q1, n] : [n]) {
+    for (const r of fm.rules) {
+      if (r.kinds && !r.kinds.includes(kind)) continue;
+      if (!new RegExp(r.re, "i").test(t)) continue;
+      if (r.not && new RegExp(r.not, "i").test(n)) continue;
+      if (r.maxlen && n.length > r.maxlen) continue;
+      return r.id;
+    }
   }
   return null;
 };
 const cases = [
   ["Will you now or in the future require company sponsorship for a visa or work authorization to work in the country where this role is based?", "sponsorship"],
   ["Are you legally authorized to work in the United States?", "work_auth"],
+  ["Do you have the permanent, legal right to work in the U.S.? (We are only able to evaluate US citizens and green card holders/permanent residents. We do not offer visa sponsorship, CPT, or OPT.)", "work_auth"],
   ["Are you eligible to work in the country where this vacancy is posted?", "work_auth"],
   ["Have you previously worked for Veeam (including as a contractor or intern)?", "prior_emp"],
   ["Do you agree to be a part of the talent community for future career opportunities at Veeam?", "consent"],
@@ -27,6 +31,7 @@ const cases = [
   ["Are you Hispanic/Latino?", "hispanic"], ["Please identify your race", "race"], ["Veteran Status", "veteran"],
   ["Disability Status", "disability"], ["Gender", "gender"], ["Are you transgender?", "transgender"],
   ["How did you hear about this job?", "heard"], ["Are you willing to relocate?", "relocate"],
+  ["Are you able to work from our Boulder, CO, office location? If not, unfortunately you are ineligible for our program.", "onsite"],
   ["Start date month", "edu_start_mo"], ["End date year", "edu_end_yr"], ["What is your graduation date?", "grad_date"],
   ["What is your earliest available start date?", "start_date"], ["When would you be available if an offer was accepted?", "start_date"], ["GPA", "gpa"], ["School", "school"], ["Degree", "degree"],
   ["Discipline", "discipline"], ["Still Student?", "enrolled"],

@@ -28,6 +28,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const norm = (s) =>
     String(s || "")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "") // "Résumé" reads as "resume"
       .replace(/[‘’]/g, "'")
       .replace(/[“”]/g, '"')
       .replace(/\(required\)|\*|✱/gi, " ")
@@ -129,12 +130,31 @@
 
   // ---------- question text ----------
   const CONTROL_SEL = "input:not([type=hidden]), select, textarea, [role=combobox], button[aria-haspopup=listbox]";
+  // Open shadow roots too: SmartRecruiters builds its whole form from web components.
+  function deepAll(root, sel) {
+    const out = [...root.querySelectorAll(sel)];
+    if (!hasShadow()) return out;
+    for (const n of root.querySelectorAll("*")) if (n.shadowRoot) out.push(...deepAll(n.shadowRoot, sel));
+    return out;
+  }
+  // Single-page apps add their components late, so look again at most once a second until some appear.
+  let SHADOW = false, SHADOW_AT = 0;
+  function hasShadow() {
+    if (SHADOW || Date.now() - SHADOW_AT < 1000) return SHADOW;
+    SHADOW_AT = Date.now();
+    for (const n of document.querySelectorAll("*")) if (n.shadowRoot) return (SHADOW = true);
+    return false;
+  }
+  const deepText = (n) => (n.textContent || "") + (hasShadow() ? deepAll(n, "*").filter((x) => x.shadowRoot).map((x) => x.shadowRoot.textContent || "").join(" ") : "");
+  const rootOf = (el) => { const r = el.getRootNode && el.getRootNode(); return r && r.querySelector ? r : document; };
+  const up = (n) => n.parentElement || (n.parentNode && n.parentNode.host) || null;
   function ownLabel(el) {
     const parts = [];
     const lb = el.getAttribute("aria-labelledby");
-    if (lb) parts.push(lb.split(/\s+/).map((id) => textOf(document.getElementById(id))).join(" "));
+    const root = rootOf(el);
+    if (lb) parts.push(lb.split(/\s+/).map((id) => textOf(root.getElementById ? root.getElementById(id) : document.getElementById(id))).join(" "));
     if (el.id) {
-      try { const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) parts.push(textOf(l)); } catch (e) {}
+      try { const l = root.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (l) parts.push(textOf(l)); } catch (e) {}
     }
     if (!parts.join("").trim()) { const w = el.closest("label"); if (w) parts.push(textOf(w)); }
     if (!parts.join("").trim() && el.getAttribute("aria-label")) parts.push(el.getAttribute("aria-label"));
@@ -142,11 +162,11 @@
   }
   // Largest ancestor that holds no form controls other than `members`.
   function container(members) {
-    let node = members[0].parentElement, best = node || members[0];
+    let node = up(members[0]), best = node || members[0];
     if (!node) return best;
     const set = new Set(members);
-    for (let i = 0; node && i < 8 && node !== document.body; i++, node = node.parentElement) {
-      const ctrls = [...node.querySelectorAll(CONTROL_SEL)].filter((c) => !set.has(c) && c.type !== "file" ? visible(c) : false);
+    for (let i = 0; node && i < 8 && node !== document.body; i++, node = up(node)) {
+      const ctrls = deepAll(node, CONTROL_SEL).filter((c) => !set.has(c) && c.type !== "file" ? visible(c) : false);
       if (ctrls.length) break;
       best = node;
     }
@@ -231,6 +251,23 @@
       a = { ...a, text: "Yes", choices: ["Yes"], check: true };
     return a;
   }
+  // Yes/No answers worked out from the profile rather than stored: "graduate before July 2028?", "live in the Chicago area?"
+  function computedAnswer(profile, nq) {
+    const yn = (id, yes) => ({ rule: { id }, ans: { text: yes ? "Yes" : "No", choices: [yes ? "Yes" : "No"], check: yes } });
+    const T = TK(), e = profile.education || {};
+    const g = nq.match(/\bgraduat\w*\b.{0,40}?\b(before|by|prior to|after)\s+(?:([a-z]+)\.?\s+)?(\d{4})\b/);
+    if (g && e.end_year && T) {
+      const want = +g[3] * 12 + (g[2] && T.monthNum(g[2]) ? T.monthNum(g[2]) : g[1] === "after" ? 12 : 1);
+      const have = +e.end_year * 12 + (T.monthNum(e.end_month) || 6);
+      return yn("grad_before", g[1] === "after" ? have > want : g[1] === "by" ? have <= want : have < want);
+    }
+    const a = nq.match(/\b(?:live|reside|located|based) (?:in|near|around) (?:the )?([a-z .'-]{2,40}?) (?:area|metro|metropolitan area|region)\b/);
+    if (a && !/\b(united states|u\.?s\.?a?|country)\b/.test(a[1])) {
+      const loc = norm([profile.location && profile.location.text, ...((profile.location && profile.location.choices) || []), profile.address && profile.address.city].filter(Boolean).join(" | "));
+      return yn("lives_in", loc.includes(norm(a[1])));
+    }
+    return null;
+  }
   function matchRule(fm, profile, q, kind, el, ats, company) {
     // selector rules first
     const sel = fm.ats[ats] && fm.ats[ats].selectors;
@@ -241,12 +278,19 @@
     if (!nq) return null;
     if (rx(fm.skip).test(nq)) return { skip: true };
     if (kind === "text" && nq.length > 200) return null;
-    for (const r of fm.rules) {
-      if (r.kinds && !r.kinds.includes(kind)) continue;
-      if (!rx(r.re).test(nq)) continue;
-      if (r.not && rx(r.not).test(nq)) continue;
-      if (r.maxlen && nq.length > r.maxlen) continue;
-      return { rule: r, ans: resolve(profile, r, company) };
+    const calc = kind !== "text" && computedAnswer(profile, nq); // Yes/No questions only
+    if (calc) return calc;
+    // The question itself (up to its first "?") decides before any aside after it: "Do you have the legal
+    // right to work in the U.S.? ... We do not offer visa sponsorship" is a work-authorization question.
+    const q1 = nq.indexOf("?") > 15 ? nq.slice(0, nq.indexOf("?") + 1) : null;
+    for (const t of q1 && q1.length < nq.length ? [q1, nq] : [nq]) {
+      for (const r of fm.rules) {
+        if (r.kinds && !r.kinds.includes(kind)) continue;
+        if (!rx(r.re).test(t)) continue;
+        if (r.not && rx(r.not).test(nq)) continue;
+        if (r.maxlen && nq.length > r.maxlen) continue;
+        return { rule: r, ans: resolve(profile, r, company) };
+      }
     }
     return null;
   }
@@ -256,6 +300,7 @@
     const bank = profile.answer_bank && profile.answer_bank.entries;
     if (!bank) return null;
     const nq = norm(q);
+    if (/\b(link|url|video|loom|youtube|upload)\b/.test(nq)) return null; // asks for a link or file, not prose
     if (/\bwhy\b.{0,40}\b(us|company|join|work (at|for|here)|interested in (this|our))\b/.test(nq)) return null; // company-specific: always written fresh
     // Behavioral prompts that need a specific story (conflict, failure, criticism) never get a stock answer.
     if (/\b(disagre|conflict|confront|tension|clash|difficult (person|people|coworker|co-worker|teammate|colleague|manager|client|stakeholder)|fail|mistake|weakness|critici|negative feedback|feedback you (received|got)|push(ed)? back|didn.t go (well|as planned))/.test(nq)) return null;
@@ -278,11 +323,17 @@
   function pickOption(opts, ans) {
     const list = opts.map((o) => ({ ...o, n: norm(o.text) })).filter((o) => o.n && !/^(select|choose|--|please select)/.test(o.n));
     if (ans.numeric != null) {
-      const v = ans.numeric; let best = null, bestW = 1e9;
+      let v = ans.numeric, best = null, bestW = 1e9;
+      // A GPA ending in .x9 rounds up to the next tenth: 3.79 counts as 3.8.
+      if (v < 5 && /^\d\.\d9$/.test(String(v))) v = Math.round(v * 10) / 10;
       for (const o of list) {
         const ns = nums(o.n); if (!ns.length) continue;
         let lo = -1e9, hi = 1e9;
-        if (ns.length >= 2) { lo = Math.min(ns[0], ns[1]); hi = Math.max(ns[0], ns[1]); }
+        if (ns.length >= 2) {
+          lo = Math.min(ns[0], ns[1]); hi = Math.max(ns[0], ns[1]);
+          // "3.5-3.7" next to "3.8-4.0": a one-decimal range runs up to the next tenth, so 3.79 lands in 3.5-3.7.
+          if (/^\d+\.\d$/.test(String(hi)) && !/\d\.\d{2}/.test(o.n)) hi += 0.0999;
+        }
         else if (/\+|above|higher|greater|or more|at least|over/.test(o.n)) lo = ns[0];
         else if (/below|less|under|lower/.test(o.n)) hi = ns[0];
         else if (ns[0] === v) { lo = hi = v; } else continue;
@@ -338,7 +389,13 @@
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
   function realClick(el) {
-    const o = { bubbles: true, cancelable: true, view: window, button: 0 };
+    // A web component's click handler often sits inside its shadow root; a real click lands on the innermost element.
+    for (let i = 0; el.shadowRoot && i < 5; i++) {
+      const r = el.getBoundingClientRect(), inner = r.width && el.shadowRoot.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0 }; // composed: reaches listeners on shadow hosts
     el.dispatchEvent(new PointerEvent("pointerdown", o));
     el.dispatchEvent(new MouseEvent("mousedown", o));
     el.dispatchEvent(new PointerEvent("pointerup", o));
@@ -382,13 +439,18 @@
 
   function listboxFor(el) {
     const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
-    if (id) { const lb = document.getElementById(id); if (lb) return lb; }
+    if (id) {
+      const r = rootOf(el);
+      // SmartRecruiters keeps the menu in an outer component's shadow root, not the input's own.
+      const lb = (r.getElementById ? r.getElementById(id) : null) || document.getElementById(id) || (hasShadow() ? deepAll(document, `[id="${CSS.escape(id)}"]`)[0] : null);
+      if (lb) return lb;
+    }
     const boxes = [...document.querySelectorAll("[role=listbox], .select__menu, [class*=menu-list], .dropdown-results, [data-automation-id=activeListContainer]")].filter(visible);
     return boxes[boxes.length - 1] || null;
   }
   function currentOptions(el) {
     const lb = listboxFor(el);
-    let nodes = lb ? [...lb.querySelectorAll("[role=option], [class*=option]:not([class*=options])")] : [];
+    let nodes = lb ? [...lb.querySelectorAll("[role=option], spl-select-option, [class*=option]:not([class*=options])")] : [];
     if (!nodes.length && el.id === "location-input") nodes = [...document.querySelectorAll(".dropdown-location, .dropdown-results > *")];
     return nodes.filter(visible).map((n) => ({ el: n, text: textOf(n) })).filter((o) => o.text && !/^(loading|no options|no results|searching)/i.test(o.text));
   }
@@ -475,13 +537,13 @@
     if (input.files.length === 1) return true;
     // Some sites (Workday) upload on change, then empty the input and list the file by name instead.
     const box = input.closest("form") || document.body;
-    return !!(await waitFor(() => (box.textContent || "").includes(file.name), 4000));
+    return !!(await waitFor(() => deepText(box).includes(file.name), 4000));
   }
 
   // ---------- field discovery ----------
   function discover(root) {
     const fields = [];
-    const all = [...root.querySelectorAll("input, select, textarea, [role=combobox], button")];
+    const all = deepAll(root, "input, select, textarea, [role=combobox], button");
     const radiosByName = new Map(), checksByName = new Map(), btnGroups = new Map();
     for (const el of all) {
       if (handled.has(el) || (el.id && REP_IDS.has(el.id))) continue;
@@ -492,7 +554,8 @@
       if (el.disabled || el.readOnly && tag !== "BUTTON" && el.getAttribute("role") !== "combobox") continue;
       if (type === "password" || type === "hidden" || type === "submit" || type === "image" || type === "reset") continue;
       if (el.closest("iframe, [class*=captcha i], [id*=captcha i]")) continue;
-      if (/requiredInput|dummy/i.test(el.className) || el.getAttribute("aria-hidden") === "true" || /^iti-\d+__search/.test(el.id)) continue;
+      if (/requiredInput|dummy/i.test(el.className) || (el.getAttribute("aria-hidden") === "true" && !((type === "radio" || type === "checkbox") && el.closest("label"))) || // Workable hides the real radio inside its visible label
+       /^iti-\d+__search/.test(el.id)) continue;
       if (type === "file") { fields.push({ kind: "file", el }); continue; }
       if (tag === "BUTTON") {
         if (el.getAttribute("aria-haspopup") === "listbox") { if (visible(el)) fields.push({ kind: "choice", sub: "combo", el }); continue; }
@@ -599,6 +662,7 @@
     UNDO.clear();
     try { await fillRepeaters(profile, report, done); } catch (e) { TRACE.push("repeaters: " + e); }
     let lastChoice = "";
+    const PART_DONE = new WeakSet();
     // 2) two passes so dependent questions (e.g. race after Hispanic) get filled
     for (let pass = 0; pass < 3; pass++) {
       const fields = discover(document).filter((f) => f.kind !== "file");
@@ -615,6 +679,9 @@
         else if (f.sub === "buttons") rawQ = groupQuestion(els, els.map(textOf));
         else rawQ = fieldQuestion(el);
         rawQ = rawQ.trim();
+        // Split date boxes (MM / DD / YYYY) carry no question of their own; it sits several levels up.
+        const part = f.kind === "text" ? datePart(el) : null;
+        if (part) { if (PART_DONE.has(el)) continue; const q = splitDateQuestion(el); if (q) rawQ = q; }
         if (/cover\s*letter|letter of (interest|intent|motivation)|motivation(al)? letter/i.test(rawQ) && f.kind === "text") { coverField(el, "text", rawQ); miss(f, rawQ, "manual (cover letter)", el); continue; }
         let m = matchRule(fm, profile, rawQ, f.kind, el, ats, company);
         if (m && m.skip) { report.skipped.push({ q: rawQ.slice(0, 90) }); continue; }
@@ -651,7 +718,16 @@
         snap(f, els);
         const tf = performance.now();
         try {
-          if (f.kind === "text") { ok = await fillText(el, ans); val = ans.text; }
+          if (part) {
+            // Fill every box of the date before leaving it: Rippling clears a part that loses focus while the others are empty.
+            const grp = dateGroup(el), vals = grp.map((e) => datePartValue(ans, datePart(e)));
+            if (vals.every(Boolean)) {
+              grp.forEach((e, i) => { focusIn(e); setNative(e, vals[i]); PART_DONE.add(e); handled.add(e); });
+              commit(grp[grp.length - 1]); await sleep(50);
+              ok = grp.every((e) => e.value); val = vals.join("/");
+            }
+          }
+          else if (f.kind === "text") { ok = await fillText(el, ans); val = ans.text; }
           else if (f.kind === "check") {
             ok = fillCheck(el, checkWant); val = checkWant ? "checked" : "left unchecked";
           } else if (f.sub === "select") { ok = fillSelect(el, ans); val = el.selectedOptions[0] && el.selectedOptions[0].text; }
@@ -666,7 +742,7 @@
         } catch (e) { ok = false; val = String(e).slice(0, 60); }
         const dt = performance.now() - tf; if (dt > 250) TRACE.push(`slow ${Math.round(dt)}ms ${f.sub || f.kind}: ${rawQ.slice(0, 40)}`);
         if (ok && f.kind === "choice") { lastChoice = String(val || ans.text || ""); choicesAnswered++; }
-        if (ok) LAST.push({ kind: f.kind, sub: f.sub, els, expect: f.kind === "check" ? checkWant : val, q: rawQ });
+        if (ok && !part) LAST.push({ kind: f.kind, sub: f.sub, els, expect: f.kind === "check" ? checkWant : val, q: rawQ });
         if (ok) done(f, rawQ, rule.id === "learned" ? "saved answer: " + val : val); else miss(f, rawQ, `no matching option for ${rule.id || rule.answer}`, el);
       }
       if (!choicesAnswered) break; // nothing answered that could reveal a follow-up question
@@ -684,6 +760,39 @@
     out.summary = `filled ${report.filled.length} / unfilled ${report.unfilled.length} (${report.unfilled.filter((u) => u.required).length} required) · ${report.variant} · ${report.ms} ms`;
     try { chrome.runtime.sendMessage({ type: "report", report: out }); } catch (e) {}
     return out;
+  }
+
+  // ---------- split date boxes ----------
+  function datePart(el) {
+    const l = norm(el.getAttribute("aria-label") || el.placeholder || ownLabel(el) || "");
+    return /^(month|mm)$/.test(l) ? "month" : /^(day|dd)$/.test(l) ? "day" : /^(year|yyyy)$/.test(l) ? "year" : null;
+  }
+  // The month/day/year boxes that make up one date, in page order.
+  function dateGroup(el) {
+    for (let c = el.parentElement, i = 0; c && i < 6; c = c.parentElement, i++) {
+      const g = [...c.querySelectorAll("input")].filter((e) => datePart(e));
+      if (g.length >= 2) return g;
+    }
+    return [el];
+  }
+  function splitDateQuestion(el) {
+    for (let c = el.parentElement, i = 0; c && i < 10; c = c.parentElement, i++) {
+      const t = (c.textContent || "").replace(/[\/\s]+/g, " ").trim();
+      if (t.length >= 4) return t.slice(0, 200);
+    }
+    return "";
+  }
+  // "2027-05-17" or "May 17, 2027" / "May 2027" -> the one part this box wants.
+  function datePartValue(ans, part) {
+    let y, m, d;
+    if (ans.date && /^\d{4}-\d{2}-\d{2}$/.test(ans.date)) [y, m, d] = ans.date.split("-");
+    else {
+      const T = TK(), mt = String(ans.text || "").match(/([a-z]+)\.?\s+(?:(\d{1,2}),?\s+)?(\d{4})/i);
+      const mn = mt && T && T.monthNum(mt[1]);
+      if (mn) { m = String(mn).padStart(2, "0"); d = (mt[2] || "01").padStart(2, "0"); y = mt[3]; }
+    }
+    if (!y) return null;
+    return part === "month" ? m : part === "day" ? d : y;
   }
 
   // ---------- saved answers (learned from what the user typed) ----------
@@ -794,7 +903,7 @@
   function stepSig() {
     // Dropdown buttons count too: Workday question pages are mostly buttons, with no text fields.
     const head = [...document.querySelectorAll("h2, h3")].find((h) => h.offsetParent && !h.closest("#job-autofill-panel") && /\S/.test(h.textContent));
-    return [...document.querySelectorAll("input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea, button[aria-haspopup=listbox]")]
+    return deepAll(document, "input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea, button[aria-haspopup=listbox]")
       .filter((e) => e.offsetParent && !e.closest("#job-autofill-panel"))
       .map((e) => e.id || e.name || ownLabel(e)).filter(Boolean).slice(0, 200)
       .concat(["exp", "edu"].filter((k) => addButton(k)).map((k) => "add:" + k))
@@ -835,7 +944,7 @@
   const NEXT_NEVER = /submit|apply|send|finish|review|complete|sign/;
   function emptyRequired() {
     const sel = "input[required], input[aria-required=true], select[required], select[aria-required=true], textarea[required], textarea[aria-required=true], button[aria-haspopup=listbox]";
-    for (const el of document.querySelectorAll(sel)) {
+    for (const el of deepAll(document, sel)) {
       if (el.offsetParent === null || el.closest("#job-autofill-panel, #job-autofill-pill, #job-autofill-launcher") || el.disabled) continue;
       if (el.tagName === "BUTTON") { if (/required/i.test(el.getAttribute("aria-label") || "") && /^select one$/i.test(textOf(el).trim())) return el; continue; }
       if (el.type === "radio") { if (el.name && !document.querySelector(`input[type=radio][name="${CSS.escape(el.name)}"]:checked`)) return el; continue; }
@@ -934,6 +1043,23 @@
     const generic = list.filter((b) => /experience|education|school|position|employ/i.test(textOf(b) + (b.getAttribute("aria-label") || "")));
     return (generic[0] || (near ? list.find((b) => near.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) : null) || list[0]) || null;
   }
+  // react-datepicker month picker (Workable): typing is discarded on blur, so step to the year and click the month.
+  async function pickMonthYear(el, month, year) {
+    focusIn(el); el.click();
+    const pop = await waitFor(() => document.querySelector(".react-datepicker"), 1500);
+    const hdr = pop && pop.querySelector(".react-datepicker-year-header");
+    if (!hdr) return false;
+    const yr = () => +((document.querySelector(".react-datepicker-year-header") || {}).textContent || 0);
+    for (let i = 0; i < 20 && yr() !== year; i++) {
+      const nav = document.querySelector(yr() > year ? ".react-datepicker__navigation--previous" : ".react-datepicker__navigation--next");
+      if (!nav) break;
+      nav.click(); await sleep(60);
+    }
+    const cell = yr() === year && document.querySelector(`.react-datepicker__month-${month - 1}`);
+    if (!cell || /disabled/.test(cell.className)) { key(el, "Escape", 27); commit(el); return "no-year"; }
+    cell.click(); await sleep(150);
+    return !!el.value;
+  }
   async function setDate(ctrls, which, d) {
     if (!d || !d.year) return false;
     const T = TK(); const mn = T ? T.monthNum(d.month) : null; const mm = mn ? String(mn).padStart(2, "0") : "01";
@@ -951,6 +1077,11 @@
       }
       else if (el.type === "month") ok = await fillText(el, { text: `${d.year}-${mm}` }) || ok;
       else if (el.type === "date") ok = await fillText(el, { text: `${d.year}-${mm}-01` }) || ok;
+      else if (el.tagName === "INPUT" && el.closest(".react-datepicker-wrapper") && mn) {
+        const r = await pickMonthYear(el, mn, +d.year);
+        if (r === "no-year") DATE_GAPS.push(`${which === "end" ? "End" : "Start"} year: ${d.year} is not an option`);
+        ok = r === true || ok;
+      }
       else if (el.tagName === "INPUT") { const ph = (el.placeholder || "").toUpperCase(); ok = await fillText(el, { text: /^YYYY$/.test(ph) ? String(d.year) : `${mm}/${d.year}` }) || ok; }
       void l;
     }

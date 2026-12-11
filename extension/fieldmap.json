@@ -66,7 +66,7 @@
     },
     {
       "id": "onsite",
-      "re": "(able|willing) to (work|commute|come|report)( to)? (on-?site|in[- ]person|in (the |our )?office|hybrid)|in-office (requirement|schedule)|on-?site (requirement|schedule|work)|hybrid (schedule|work|model)|work in person|willing (and|or) able to (work|commute|report|be)|based (out of|in) .{0,60}office|(commute|report) to (the|our) office|in[- ]office",
+      "re": "(able|willing) to work (from|at|in|out of) (our|the) .{0,40}office|(able|willing) to (work|commute|come|report)( to)? (on-?site|in[- ]person|in (the |our )?office|hybrid)|in-office (requirement|schedule)|on-?site (requirement|schedule|work)|hybrid (schedule|work|model)|work in person|willing (and|or) able to (work|commute|report|be)|based (out of|in) .{0,60}office|(commute|report) to (the|our) office|in[- ]office",
       "answer": "answers.onsite",
       "kinds": [
         "choice",
@@ -444,6 +444,7 @@
       "hosts": "rippling\\.com",
       "selectors": {},
       "resume": "input[type=file][name*=resume i], input[type=file][id*=resume i], input[type=file]",
+      "resume_wait_ms": 3000,
       "title": "h1, h2"
     },
     "workday": {
@@ -473,7 +474,8 @@
     },
     "smartrecruiters": {
       "hosts": "smartrecruiters\\.com",
-      "selectors": {},
+      "selectors": { "input[data-sr-id=location-autocomplete-search-search-input]": "location" },
+      "ignore_files": "easy apply|autocomplete your application",
       "resume": "input[type=file][name*=resume i], input[type=file][id*=resume i], input[type=file]",
       "title": "h1.job-title, [data-test=job-title], h1"
     },
