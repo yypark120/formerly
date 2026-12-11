@@ -5,7 +5,7 @@
   if (window.__jobAutofillLoaded) return;
   window.__jobAutofillLoaded = true;
 
-  const VERSION = chrome.runtime.getManifest().version;
+  const VERSION = (() => { try { return chrome.runtime && chrome.runtime.getManifest ? chrome.runtime.getManifest().version : ""; } catch (e) { return ""; } })();
   let CFG = null;
   const TRACE = [];
   let LAST = []; // what the last fill set, for verify()
@@ -1052,15 +1052,15 @@
   }
   const UI_CSS = `
       :host{all:initial}
-      .wrap{--glass:rgba(255,255,255,.97);--glass2:rgba(118,118,128,.1);--glass3:rgba(118,118,128,.18);--edge:rgba(0,0,0,.1);--sheen:transparent;--ink:#1d1d1f;--ink2:#424245;--ink3:#6e6e73;--rule:rgba(0,0,0,.09);--bad:#c0392b;--btn:#1d1d1f;--btnfg:#fff;
-        --shadow:0 10px 30px rgba(0,0,0,.14),0 1px 3px rgba(0,0,0,.08);
-        --blur:blur(20px) saturate(1.8);
+      .wrap{--glass:rgba(250,250,252,.74);--glass2:rgba(118,118,128,.1);--glass3:rgba(118,118,128,.18);--edge:rgba(255,255,255,.7);--sheen:rgba(255,255,255,.55);--ink:#1d1d1f;--ink2:#424245;--ink3:#6e6e73;--rule:rgba(0,0,0,.09);--bad:#c0392b;--btn:#1d1d1f;--btnfg:#fff;
+        --shadow:0 0 0 .5px rgba(0,0,0,.1),0 1px 0 rgba(255,255,255,.8) inset,0 18px 44px -10px rgba(20,20,50,.3);
+        --blur:blur(28px) saturate(1.9);
         --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace;--ease:cubic-bezier(.2,.8,.2,1)}
-      .wrap.dark{--glass:rgba(44,44,46,.97);--glass2:rgba(118,118,128,.24);--glass3:rgba(118,118,128,.36);--edge:rgba(255,255,255,.12);--sheen:transparent;--ink:#f5f5f7;--ink2:#d1d1d6;--ink3:#aeaeb2;--rule:rgba(255,255,255,.1);--bad:#ff8a80;--btn:#f5f5f7;--btnfg:#1c1c1e;
-        --shadow:0 10px 30px rgba(0,0,0,.45),0 1px 3px rgba(0,0,0,.3)}
+      .wrap.dark{--glass:rgba(38,38,44,.74);--glass2:rgba(118,118,128,.24);--glass3:rgba(118,118,128,.36);--edge:rgba(255,255,255,.12);--sheen:rgba(255,255,255,.07);--ink:#f5f5f7;--ink2:#d1d1d6;--ink3:#aeaeb2;--rule:rgba(255,255,255,.1);--bad:#ff8a80;--btn:#f5f5f7;--btnfg:#1c1c1e;
+        --shadow:0 0 0 .5px rgba(0,0,0,.5),0 1px 0 rgba(255,255,255,.08) inset,0 18px 44px -10px rgba(0,0,0,.65)}
       .p,.pill{position:fixed;right:16px;bottom:var(--ja-bottom,16px);z-index:2147483647;font:400 13px/1.45 var(--sans);color:var(--ink);-webkit-font-smoothing:antialiased;
-        background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--edge);box-shadow:var(--shadow)}
-      .p{width:348px;max-height:min(72vh,640px);display:flex;flex-direction:column;border-radius:12px;overflow:hidden;animation:in .25s var(--ease)}
+        background:linear-gradient(160deg,var(--sheen),transparent 40%),var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--edge);box-shadow:var(--shadow)}.p .bar i,.lbar i{background:#f5a524}
+      .p{width:348px;max-height:min(72vh,640px);display:flex;flex-direction:column;border-radius:16px;overflow:hidden;animation:in .25s var(--ease)}
       @keyframes in{from{opacity:0;transform:translateY(6px)}}
       .hd{display:flex;align-items:center;gap:8px;padding:13px 12px 9px 16px}.hd b{flex:1;font-size:14px;font-weight:600;letter-spacing:-.01em}
       .tag{font:600 12px/1.2 var(--sans);color:var(--ink2);font-weight:400;color:var(--ink3)}
@@ -1075,8 +1075,9 @@
       .att{padding:6px 16px 0;color:var(--ink2);font-size:12px}.att:empty{display:none}.att b{color:var(--ink);font-weight:600}
       .dup{margin:8px 12px 0;padding:8px 10px;border-radius:7px;background:rgba(180,83,42,.1);box-shadow:0 0 0 1px rgba(180,83,42,.35) inset;color:var(--ink);font-size:12px;line-height:1.4}.dup b{font-weight:600;color:var(--bad)}
       .rem{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11.5px;color:var(--ink2);cursor:pointer}.rem input{margin:0;accent-color:var(--ink)}.need li:not(.done) .rem{display:none}
-      .lnk{font:inherit;color:var(--ink);background:none;border:0;padding:0;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-      .msg button.cn{font:inherit;color:var(--ink);background:none;border:0;padding:0 0 0 6px;text-decoration:underline;cursor:pointer}
+      .lnk{font:inherit;font-weight:500;color:var(--ink2);background:none;border:0;border-radius:5px;padding:2px 4px;margin:-2px -4px;text-decoration:none;cursor:pointer;transition:color .15s var(--ease),background .15s var(--ease)}
+      .lnk:hover{color:var(--ink);background:var(--glass2)}
+      .msg button.cn{font:inherit;font-weight:500;color:var(--ink);background:none;border:0;padding:0 0 0 6px;text-decoration:none;cursor:pointer}
       .body{overflow:auto;padding:2px 0 6px}
       .st,details summary{display:flex;align-items:center;gap:8px;padding:13px 16px 5px;font:600 12px/1.2 var(--sans);color:var(--ink2)}
       details summary{cursor:pointer;list-style:none}details summary::-webkit-details-marker{display:none}details summary::before{content:"▸";font-size:10px;transition:transform .2s var(--ease)}details[open] summary::before{transform:rotate(90deg)}
@@ -1115,7 +1116,7 @@
       .go span{flex:1;padding:12px 14px;text-align:left}.go kbd{padding:12px;border-left:1px solid color-mix(in srgb,var(--btnfg) 20%,transparent);font:500 12px/1 var(--mono);opacity:.65}
       .go:disabled{opacity:.6;cursor:default}
       .sw{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12.5px;color:var(--ink2);cursor:pointer}.sw input{accent-color:var(--ink);margin:0}
-      .lf{margin-top:10px;padding-top:9px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--ink3)}.lf kbd{font:500 11px var(--mono);border-radius:5px;box-shadow:0 0 0 1px var(--rule);padding:1px 5px}
+      .lf{margin-top:10px;padding-top:9px;border-top:1px solid var(--rule);font-size:11.5px;color:var(--ink3)}.lf kbd{font:500 11px var(--mono);border-radius:5px;box-shadow:0 0 0 1px var(--rule);padding:1px 5px}.lf.menus{display:flex;align-items:center;justify-content:space-between;white-space:nowrap}
       .lbar{height:3px;background:var(--rule);border-radius:999px;overflow:hidden;margin:8px 0}.lbar i{display:block;height:100%;background:var(--ink);border-radius:999px}
       .card ul{list-style:none;margin:4px 0 0;padding:0}.card li{padding:2px 0;cursor:default}.card li:hover{background:none}
       .dr{display:inline-flex;gap:6px;margin-top:5px;flex-wrap:wrap}
@@ -1144,7 +1145,7 @@
         <div class="dup" role="status" hidden></div>
         <div class="msg" aria-live="polite">${h("Picked by " + (/manual/.test(report.reason) ? "you" : /posting/.test(report.reason) ? "the posting's wording" : /title/.test(report.reason) ? "the job title" : "default") + ". Change it above if it's wrong.")}</div>
         <div class="body">
-          ${report.unfilled.length ? `<div class="st">Needs you<span class="sp"></span>${report.unfilled.some(draftable) ? `<button class="dall" hidden title="Draft every open text answer from your facts">Draft all</button>` : ""}</div><ul class="need">${order.map((i) => `<li tabindex="0" data-i="${i}"><span class="d">${report.unfilled[i].required ? "*" : "•"}</span><span class="q">${h(report.unfilled[i].q.replace(/\s*\*\s*$/, "").slice(0, 90))}<span class="w">${h(report.unfilled[i].why)}</span>${draftable(report.unfilled[i]) ? `<span class="dslot" data-k="${i}"></span>` : ""}${rememberable(report.unfilled[i]) ? `<label class="rem"><input type="checkbox" data-rem="${i}" checked> Remember this answer</label>` : ""}</span></li>`).join("")}</ul>` : ""}
+          ${report.unfilled.length ? `<div class="st">Needs you<span class="sp"></span></div><ul class="need">${order.map((i) => `<li tabindex="0" data-i="${i}"><span class="d">${report.unfilled[i].required ? "*" : "•"}</span><span class="q">${h(report.unfilled[i].q.replace(/\s*\*\s*$/, "").slice(0, 90))}<span class="w">${h(report.unfilled[i].why)}</span>${draftable(report.unfilled[i]) ? `<span class="dslot" data-k="${i}"></span>` : ""}${rememberable(report.unfilled[i]) ? `<label class="rem"><input type="checkbox" data-rem="${i}" checked> Remember this answer</label>` : ""}</span></li>`).join("")}</ul>` : ""}
           ${report.review.length ? `<div class="st">Check these (site prefilled)</div><ul class="rev">${report.review.map((r, i) => `<li tabindex="0" data-r="${i}"><span class="d" style="color:var(--mut)">?</span><span class="q">${h(r.q.slice(0, 70))}<span class="w">${h(r.value)}</span></span></li>`).join("")}</ul>` : ""}
           <div class="chk" aria-live="polite"></div>
           ${report.filled.length ? `<details><summary>Filled (${report.filled.length})</summary><ul>${report.filled.map((f) => `<li><span class="d">✓</span><span class="q">${h(f.q.slice(0, 70))}<span class="w">${h(f.value)}</span></span></li>`).join("")}</ul></details>` : ""}
@@ -1188,22 +1189,16 @@
       box.innerHTML = same ? `<b>Already applied</b> to this job on ${h(fmt(same))}.` : `<b>Applied before at ${h(others[0].company)}:</b> ${others.slice(0, 2).map((d) => `${h(d.title)} (${h(fmt(d))})`).join("; ")}${others.length > 2 ? ` +${others.length - 2} more` : ""}.`;
       box.hidden = false;
     };
-    chrome.storage.local.get({ ai: {}, coverTemplate: "" }).then(({ ai, coverTemplate }) => {
+    chrome.storage.local.get({ coverTemplate: "" }).then(({ coverTemplate }) => {
       if (!PANEL || PANEL.host !== host) return;
-      PANEL.canDraft = !!(ai && ai.enabled && (ai.key || ai.provider === "openai"));
       PANEL.coverTpl = coverTemplate || "";
-      const da = $(".dall"); if (da) da.hidden = !PANEL.canDraft;
       PANEL.renderDrafts();
     }).catch(() => {});
     PANEL.renderDrafts = () => sh.querySelectorAll(".dslot").forEach((slot) => {
       const i = +slot.dataset.k, d = DRAFTS.get(i);
       const u = report.unfilled[i], cover = /cover letter/.test(u.why), file = cover && ((u.els && u.els[0]) || u.el || {}).type === "file";
-      const start = `<span class="dr"><button class="dq" data-k="${i}">${cover ? "Draft letter" : "Draft"}</button>${cover && PANEL.coverTpl ? `<button class="tpl" data-k="${i}">Use template</button>` : ""}</span>`;
-      if (!d) slot.innerHTML = PANEL.canDraft || (cover && PANEL.coverTpl) ? (PANEL.canDraft ? start : `<span class="dr"><button class="tpl" data-k="${i}">Use template</button></span>`) : "";
-      else if (d.status === "sending") slot.innerHTML = `<span class="w">Drafting…</span>`;
-      else if (d.status === "offline") slot.innerHTML = `<span class="w" style="color:var(--bad)">${h(d.note)}</span>${start}`;
-      else if (d.status === "ready") slot.innerHTML = `<span class="draft" tabindex="0">${h(d.text)}</span><span class="dr"><button class="ins" data-k="${i}">${file ? "Attach as PDF" : "Insert"}</button><button class="dq" data-k="${i}">Redo</button><button class="dis" data-k="${i}">Dismiss</button></span>${d.note ? `<span class="w">${h(d.note)}</span>` : ""}`;
-      else if (d.status === "needs_you") slot.innerHTML = `<span class="w">Needs you: ${h(d.note || "your facts don't cover this")}</span>`;
+      if (!d) slot.innerHTML = cover && PANEL.coverTpl ? `<span class="dr"><button class="tpl" data-k="${i}">Use template</button></span>` : "";
+      else if (d.status === "ready") slot.innerHTML = `<span class="draft" tabindex="0">${h(d.text)}</span><span class="dr"><button class="ins" data-k="${i}">${file ? "Attach as PDF" : "Insert"}</button><button class="dis" data-k="${i}">Dismiss</button></span>${d.note ? `<span class="w">${h(d.note)}</span>` : ""}`;
       else if (d.status === "inserted") slot.innerHTML = `<span class="w">${file ? `Attached ${h(d.fileName || "the letter")} as a PDF.` : "Draft inserted."} Read it over before you submit.</span>`;
     });
     PANEL.keep = keepAttached(host, () => PANEL && PANEL.host === host);
@@ -1215,11 +1210,9 @@
     sh.addEventListener("click", (e) => {
       const rem = e.target.closest("input[data-rem]"); if (rem) { e.stopPropagation(); PANEL.remember.set(+rem.dataset.rem, rem.checked); if (rem.checked) scheduleRemember(); return; }
       if (e.target.closest(".apps")) { e.stopPropagation(); chrome.runtime.sendMessage({ type: "open-apps" }).catch(() => {}); return; }
-      const b = e.target.closest("button[data-k], .dall");
+      const b = e.target.closest("button[data-k]");
       if (b) { e.stopPropagation(); const i = +b.dataset.k;
-        if (b.classList.contains("dall")) requestDrafts(report.unfilled.map((u, k) => k).filter((k) => draftable(report.unfilled[k]) && !isFilled(report.unfilled[k]) && !["sending", "ready", "inserted"].includes((DRAFTS.get(k) || {}).status) && !/cover letter/.test(report.unfilled[k].why)));
-        else if (b.classList.contains("tpl")) { DRAFTS.set(i, { status: "ready", text: coverFromTemplate(PANEL.coverTpl), note: "From your template. Edit the details for this company." }); PANEL.renderDrafts(); }
-        else if (b.classList.contains("dq")) requestDrafts([i]);
+        if (b.classList.contains("tpl")) { DRAFTS.set(i, { status: "ready", text: coverFromTemplate(PANEL.coverTpl), note: "From your template. Edit the details for this company." }); PANEL.renderDrafts(); }
         else if (b.classList.contains("ins")) insertDraft(i);
         else if (b.classList.contains("dis")) { DRAFTS.delete(i); PANEL.renderDrafts(); }
         return; }
@@ -1276,40 +1269,8 @@
     refresh();
   }
 
-  // ---------- drafts (optional AI drafting through the user's own API key; you insert) ----------
+  // ---------- cover letter from the user's template (shown in the panel; you insert) ----------
   const DRAFTS = new Map(); // unfilled index -> { id, status, text, note }
-  const draftable = (u) => {
-    const el = (u.els && u.els[0]) || u.el;
-    if (!el) return false;
-    if (/cover letter/.test(u.why)) return el.type === "file" || el.tagName === "TEXTAREA" || el.tagName === "INPUT";
-    if (/multi-select/.test(u.why) || ["radio", "checks", "buttons", "select", "combo"].includes(u.sub)) return false;
-    return el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|)$/.test(el.type || ""));
-  };
-  const limitOf = (q, el) => {
-    const w = norm(q).match(/(\d{2,4})\s*words?/), c = norm(q).match(/(\d{3,5})\s*char/);
-    return { words: w ? +w[1] : null, chars: el && el.maxLength > 0 ? el.maxLength : c ? +c[1] : null };
-  };
-  async function requestDrafts(idx) {
-    const r = PANEL && PANEL.report; if (!r) return;
-    const context = { job_title: (APP && APP.title) || r.title, company: APP && APP.company, site: location.hostname, resume_variant: ATTACHED || r.variant, posting: String((document.body && document.body.innerText) || "").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").slice(0, 8000) };
-    idx.forEach((i) => DRAFTS.set(i, { status: "sending" })); PANEL.renderDrafts();
-    // A few at a time: fast, and gentle on rate limits.
-    const queue = idx.slice();
-    const worker = async () => {
-      while (queue.length) {
-        const i = queue.shift(); const u = r.unfilled[i], el = (u.els && u.els[0]) || u.el;
-        const cover = /cover letter/.test(u.why);
-        const item = { kind: cover ? "cover_letter" : "answer", question: cover ? "Cover letter" : cleanQ(u.q), field: cover ? "cover letter" : el.tagName === "TEXTAREA" ? "long text" : "short text", limit: cover ? {} : limitOf(u.q, el) };
-        let res; try { res = await chrome.runtime.sendMessage({ type: "draft", item, context }); } catch (e) { res = { error: String(e) }; }
-        if (!PANEL || PANEL.report !== r) return;
-        if (!res || res.error) DRAFTS.set(i, { status: "offline", note: res && res.error === "setup" ? "Drafting is off. Add an API key in Settings (Applications → Settings)." : "Draft failed: " + ((res && res.error) || "unknown error") });
-        else if (res.needs_you) DRAFTS.set(i, { status: "needs_you", note: res.needs_you });
-        else DRAFTS.set(i, { status: "ready", text: res.text, note: res.note || "" });
-        PANEL.renderDrafts();
-      }
-    };
-    await Promise.all([worker(), worker(), worker()]);
-  }
   async function insertDraft(i) {
     const d = DRAFTS.get(i), u = PANEL && PANEL.report.unfilled[i]; if (!d || !d.text || !u) return;
     const el = (u.els && u.els[0]) || u.el; if (!el || !el.isConnected) return;
@@ -1339,10 +1300,10 @@
     if (PANEL && PANEL.wrap && !PANEL.wrap.classList.contains("min")) { PANEL.wrap.classList.add("min"); LAUNCHER_MIN_PANEL = PANEL.host; }
     loadFont();
     const { profile, fieldmap: fm, routing } = await config();
-    const variants = profile.resume.variants, vLabel = (v) => (variants[v] && variants[v].label) || v;
+    const variants = (profile.resume && profile.resume.variants) || {}, vLabel = (v) => (variants[v] && variants[v].label) || v;
     let det = null;
     if (hasForm()) { const ats = detectAts(fm), title = jobTitle(fm, ats); det = { ats, title, ...route(routing, title, textOf(document.body)) }; }
-    else { try { det = await chrome.runtime.sendMessage({ type: "launcher-detect" }); } catch (e) {} if (det && det.error) det = null; }
+    else if (document.querySelector("iframe")) { try { det = await chrome.runtime.sendMessage({ type: "launcher-detect" }); } catch (e) {} if (det && det.error) det = null; }
     const why = (r) => /manual/.test(r || "") ? "you" : /posting/.test(r || "") ? "the posting's wording" : /title/.test(r || "") ? "the job title" : "default";
     const atsName = (a) => a === "generic" ? "Form" : a[0].toUpperCase() + a.slice(1);
     const { showPill, pillEverywhere } = await chrome.storage.local.get({ showPill: true, pillEverywhere: true }).catch(() => ({ showPill: true, pillEverywhere: true }));
@@ -1364,7 +1325,7 @@
         <label class="sw"><input type="checkbox" class="pill-t"${showPill ? " checked" : ""}> Show the Fill form button on job forms</label>
         <label class="sw"><input type="checkbox" class="pill-e"${pillEverywhere ? " checked" : ""}> Also on company career sites</label>
         <div class="lf"><kbd>⌥⇧F</kbd> fill form · <kbd>⌥⇧N</kbd> next field · never submits</div>
-        <div class="lf"><button class="lnk la" data-h="#apps">Applications</button> · <button class="lnk la" data-h="#answers">Saved answers</button> · <button class="lnk la" data-h="#settings">Settings</button> · <button class="lnk la" data-h="#setup">Setup guide</button></div>
+        <div class="lf menus"><button class="lnk la" data-h="#apps">Applications</button><span>·</span><button class="lnk la" data-h="#answers">Saved answers</button><span>·</span><button class="lnk la" data-h="#settings">Settings</button><span>·</span><button class="lnk la" data-h="#setup">Setup guide</button></div>
       </div></div></div>`;
     const $ = (q) => sh.querySelector(q);
     const syncTheme = () => sh.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === THEME)));

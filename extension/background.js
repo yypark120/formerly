@@ -105,8 +105,6 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     case "open-resume":
       config().then(({ profile }) => { const v = profile.resume.variants[msg.variant] || profile.resume.variants[profile.resume.default]; if (v) chrome.tabs.create({ url: chrome.runtime.getURL(v.file), index: sender.tab ? sender.tab.index + 1 : undefined }); });
       return false;
-    case "draft": return reply(draft(msg.item, msg.context));
-    case "draft-test": return reply(draft({ kind: "answer", question: "In one sentence, what is your most recent role?", field: "short text", limit: {} }, { job_title: "Test", company: "Test", site: "settings", posting: "" }));
     case "popup-detect": return reply(detectTab(msg.tabId));
     // ---- application log, saved answers, submission tracking (all local; see store below) ----
     case "app-start": return reply(appStart(msg.app, sender.tab && sender.tab.id));
@@ -121,91 +119,20 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
   return false;
 });
 
-// ---------- drafting (optional; off until the user adds a key in Settings) ----------
-// One request per question, to the free model the user picked: Chrome's built-in model, a local server
-// (Ollama, LM Studio) or an OpenAI-compatible endpoint such as Gemini's free tier.
-// Only the question, the posting text and the user's own facts are sent.
-const DRAFT_RULES = `You draft answers for the user's job application. Write in the first person as the user.
-Use only facts from the user's FACTS below. Never invent employers, titles, dates, numbers, tools or outcomes.
-Plain, specific, no filler or cliches. Respect any word or character limit. Output only the answer text.
-For "why this company / role" questions, tie the user's real experience to the posting.
-Write the way a capable person writes when they're being direct: plain declarative sentences, concrete nouns and verbs, specific facts over adjectives. Don't open by restating the question, don't use em dashes, don't announce enthusiasm ("I'm excited/thrilled/passionate"), don't use "not only … but also" or "it's not X, it's Y" contrasts, don't stack three adjectives, don't ask rhetorical questions, and don't end on a sentence that sums up or sloganizes what you already said.
-If the FACTS don't cover what the question needs (a specific personal story, a preference, salary, availability, anything only the user knows), reply with exactly one line: NEEDS_YOU: <what the user should supply>.`;
-const COVER_RULES = `Write a cover letter: about 250-350 words, plain text, no address block or date line. Open with "Dear <Company> team," (or the hiring manager if the posting names one), name the role, give two short paragraphs tying specific facts to what the posting asks for, close in one or two sentences, and sign with the user's name from FACTS.`;
-// Plain-writing check: a local scan for phrasing that reads as machine-written. A draft with hits gets one
-// revision pass that names each problem; a clean draft costs nothing extra.
-const TICS = [
-  [/\s—\s|\w—\w/g, "em dash: use a comma, period or parentheses"],
-  [/\bI(?:'m| am) (?:so |truly |really )?(?:excited|thrilled|passionate|eager|delighted)\b[^.]*/gi, "announced enthusiasm: show interest through a specific reason"],
-  [/\b(?:delve|delving|tapestry|testament to|pivotal|seamless(?:ly)?|robust|synerg\w*|leverag\w+|spearhead\w*|fast-paced|ever-evolving|cutting-edge|game-chang\w+|unwavering|invaluable|holistic|myriad|plethora|realm|landscape of|navigate the|foster(?:ing)?|underscore[sd]?|showcas\w+|align(?:s|ed)? (?:perfectly )?with my)\b/gi, "stock wording: use a plain, specific word"],
-  [/\bnot only\b[^.]*\bbut also\b/gi, "\"not only … but also\": state both points plainly"],
-  [/\b(?:it'?s|this is|that'?s) not (?:just |merely |only )?[^.,;]{1,40}[,;—]\s*(?:it'?s|but)\b/gi, "\"not X, it's Y\" contrast: say what it is"],
-  [/\b(?:in today'?s|in an era of|at the intersection of|i believe that|i am confident that|i would be a great fit|make a meaningful impact|hit the ground running|wear many hats)\b[^.]*/gi, "cliché: replace with a concrete fact"],
-  [/[^.!?]*\?(?=\s|$)/g, "rhetorical question: make it a statement"],
-];
-function tics(text) {
-  const hits = [];
-  for (const [re, why] of TICS) for (const m of String(text).matchAll(re)) { const q = m[0].trim().slice(0, 90); if (q && !hits.some((h) => h.q === q)) hits.push({ q, why }); }
-  return hits.slice(0, 8);
+// Toolbar icon: open the glass launcher on injectable https:// pages, and pre-arm popup.html for browser pages
+// (New Tab, chrome://, chrome-extension://, Web Store, http://) so a single click always opens the menu.
+const canLaunchUrl = (u) => /^https:\/\//i.test(u || "") && !/^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)\//i.test(u || "");
+function syncActionPopup(tab) {
+  if (!tab || tab.id == null) return;
+  chrome.action.setPopup({ tabId: tab.id, popup: canLaunchUrl(tab.url) ? "" : "popup.html" }).catch(() => {});
 }
-async function plainPass(ai, ask, text) {
-  const hits = tics(text); if (!hits.length) return { text, fixed: 0 };
-  const fix = `${ask}\n\nDRAFT:\n${text}\n\nRevise the draft. Fix only these problems and leave the rest alone:\n${hits.map((h) => `- "${h.q}" (${h.why})`).join("\n")}\nKeep every fact, the meaning and any length limit. Output only the revised text.`;
-  try {
-    const out = String((await callModel(ai, fix)) || "").trim();
-    if (!out || /^NEEDS_YOU:/m.test(out)) return { text, fixed: 0 };
-    return { text: out, fixed: hits.length - tics(out).length > 0 ? hits.length - tics(out).length : 0 };
-  } catch (e) { return { text, fixed: 0 }; }
-}
-async function draft(item, ctx) {
-  const { ai = {} } = await chrome.storage.local.get({ ai: {} });
-  if (!ai.enabled || !["builtin", "openai"].includes(ai.provider) || (ai.tool === "gemini" && !ai.key)) return { error: "setup" };
-  // The built-in model has a small context window, so it gets shorter excerpts.
-  const small = ai.provider === "builtin";
-  if (!String(ai.facts || "").trim()) return { error: "add your facts in Settings first, so drafts have something true to draw on" };
-  const lim = item.limit || {};
-  const ask = [
-    `FACTS (the only source of truth):\n${String(ai.facts).slice(0, small ? 5000 : 30000)}`,
-    ai.style ? `WRITING STYLE (match it):\n${String(ai.style).slice(0, small ? 800 : 4000)}` : "",
-    `JOB: ${ctx.job_title || ""}${ctx.company ? " at " + ctx.company : ""}\nPOSTING (excerpt):\n${String(ctx.posting || "").slice(0, small ? 2000 : 8000)}`,
-    item.kind === "cover_letter" ? COVER_RULES : `QUESTION (${item.field}): ${item.question}${lim.words ? `\nLimit: ${lim.words} words.` : ""}${lim.chars ? `\nLimit: ${lim.chars} characters.` : ""}`,
-  ].filter(Boolean).join("\n\n");
-  let text;
-  try { text = await callModel(ai, ask); }
-  catch (e) { return { error: String(e.message || e).slice(0, 200) }; }
-  text = String(text || "").trim();
-  const m = text.match(/^NEEDS_YOU:\s*(.*)$/m);
-  if (m && text.length < 400) return { needs_you: m[1].trim() || "your facts don't cover this" };
-  if (!text) return { error: "empty reply" };
-  let plainNote = "";
-  if (ai.plain !== false) { const p = await plainPass(ai, ask, text); text = p.text; if (p.fixed) plainNote = `Plain-writing check fixed ${p.fixed} phrase${p.fixed > 1 ? "s" : ""}.`; }
-  if (plainNote && !(lim.words && text.split(/\s+/).length > lim.words) && !(lim.chars && text.length > lim.chars)) return { text, note: plainNote };
-  if (lim.words && text.split(/\s+/).length > lim.words) return { text, note: `Over the ${lim.words}-word limit. Trim it before inserting.` };
-  if (lim.chars && text.length > lim.chars) return { text, note: `Over the ${lim.chars}-character limit. Trim it before inserting.` };
-  return { text };
-}
-const timed = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
-const callModel = (ai, ask) => (ai.provider === "builtin" ? callBuiltin(ask) : callOpenAICompatible(ai, ask));
-// Chrome's built-in model (Prompt API) is exposed to documents, not to this service worker, so it runs in an
-// offscreen document.
-async function callBuiltin(ask) {
-  if (!(await chrome.offscreen.hasDocument().catch(() => false)))
-    await chrome.offscreen.createDocument({ url: "offscreen.html", reasons: ["DOM_PARSER"], justification: "Run Chrome's built-in language model (Prompt API), which is only available to documents." }).catch((e) => { if (!/single offscreen/i.test(String(e))) throw e; });
-  const r = await chrome.runtime.sendMessage({ type: "ja-offscreen-prompt", system: DRAFT_RULES, ask });
-  if (!r || r.error) throw new Error((r && r.error) || "the built-in model didn't answer");
-  return r.text;
-}
-async function callOpenAICompatible(ai, ask) {
-  const base = String(ai.base || "http://localhost:11434/v1").replace(/\/$/, "");
-  const r = await fetch(base + "/chat/completions", { method: "POST", headers: { "content-type": "application/json", ...(ai.key ? { authorization: "Bearer " + ai.key } : {}) },
-    body: JSON.stringify({ model: ai.model || "llama3.1", messages: [{ role: "system", content: DRAFT_RULES }, { role: "user", content: ask }] }), signal: timed(120000) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((j.error && (j.error.message || j.error)) || "HTTP " + r.status + " from " + base);
-  return j.choices && j.choices[0] && j.choices[0].message ? j.choices[0].message.content : "";
-}
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.url !== undefined || info.status === "loading") syncActionPopup(tab || { id: tabId, url: info.url });
+});
+chrome.tabs.onActivated.addListener(({ tabId }) => { chrome.tabs.get(tabId).then(syncActionPopup, () => {}); });
+chrome.runtime.onStartup.addListener(() => { chrome.tabs.query({}).then((ts) => ts.forEach(syncActionPopup), () => {}); });
+chrome.tabs.query({}).then((ts) => ts.forEach(syncActionPopup), () => {});
 
-// Toolbar icon: open the glass launcher on the page itself. Pages extensions can't touch (chrome://, Web Store)
-// get the plain popup instead.
 chrome.action.onClicked.addListener(async (tab) => {
   try {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ENGINE });
@@ -227,6 +154,8 @@ chrome.commands.onCommand.addListener(async (cmd) => {
 // extension, so their buttons stop working. Put a fresh stub into every open tab the manifest covers.
 chrome.runtime.onInstalled.addListener(async (d) => {
   // First install, or an update for someone who never finished setup: open the setup screen.
+  // AI drafting was removed in 2.1; drop any stored provider settings and keys.
+  chrome.storage.local.remove("ai").catch(() => {});
   const { setupDone } = await chrome.storage.local.get({ setupDone: false });
   if (d.reason === "install" || (d.reason === "update" && !setupDone)) chrome.tabs.create({ url: chrome.runtime.getURL("apps.html#setup") });
   const tabs = await chrome.tabs.query({ url: ["https://*/*"] });

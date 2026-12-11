@@ -280,127 +280,26 @@ $("#resumeRows").addEventListener("click", async (e) => {
 });
 
 // ---------- settings ----------
-const DEF = { showPill: true, pillEverywhere: true, autoSteps: true, pageTrigger: false, coverTemplate: "", ai: { enabled: false, tool: "", provider: "", model: "", key: "", base: "", facts: "", style: "", plain: true } };
-
-// AI tools: each maps to one of the two request formats the background speaks (Anthropic Messages, or
-// OpenAI-style /chat/completions). Steps are what the user does on that tool's own site.
-const LINK = (u, t) => `<a href="https://${u}" target="_blank" rel="noopener">${t || u}</a>`;
-const TOOLS = {
-  none: { name: "No AI", provider: "", steps: [], note: "The extension fills forms, attaches resumes and logs applications without AI. You can turn drafting on later in Settings." },
-  builtin: { name: "Chrome's built-in AI", provider: "builtin", key: false, noModel: true,
-    steps: ["Nothing to install or sign up for: Chrome runs a small Gemini Nano model on your computer.", "Press Test. The first time, Chrome downloads the model once in the background; keep this tab open until it finishes.", "It needs desktop Chrome 138 or later on a recent computer with plenty of free disk space. The status below says whether yours can run it."],
-    note: "Free and private: drafts never leave your computer. The model is small, so drafts are short and plain; review them before inserting." },
-  ollama: { name: "Ollama", provider: "openai", base: "http://localhost:11434/v1", key: false, model: "", modelHint: "The name you pulled, e.g. llama3.1. Leave empty for llama3.1.",
-    steps: [`Install Ollama from ${LINK("ollama.com")} and open it. It's free.`, "In Terminal, download a model: <code>ollama pull llama3.1</code> (or any model you prefer).", "Keep Ollama running and press Test.", "If Test reports HTTP 403, Ollama is blocking browser extensions. Quit Ollama, then run <code>OLLAMA_ORIGINS=\"chrome-extension://*\" ollama serve</code> and test again."],
-    note: "Free and private: drafts never leave your computer. Bigger models write better drafts and need more memory." },
-  lmstudio: { name: "LM Studio", provider: "openai", base: "http://localhost:1234/v1", key: false, model: "", modelHint: "Required. The model identifier LM Studio shows for the loaded model.",
-    steps: [`Install ${LINK("lmstudio.ai", "LM Studio")} (free) and download a model in it.`, "Open the Developer tab, load the model and start the server (port 1234).", "Enter the model identifier below and press Test."],
-    note: "Free and private: drafts never leave your computer." },
-  gemini: { name: "Gemini (free tier)", provider: "openai", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: true, model: "", modelHint: "Required. A model AI Studio lists as available on the free tier.",
-    steps: [`Open ${LINK("aistudio.google.com", "Google AI Studio")} and sign in with a Google account. No payment method is needed for the free tier.`, "Choose Get API key, create a key and copy it.", "Paste it below, enter a model name, and press Test."],
-    note: "Free within Google's rate limits. Drafts go to Google, and on the free tier Google may use what you send to improve its products, so this option is less private than the ones that run on your computer. Check AI Studio's current terms." },
-};
-const toolOf = (ai) => (ai.tool && TOOLS[ai.tool] ? ai.tool : "");
-let AI = { ...DEF.ai };
-
-function renderAiForms() {
-  const t = toolOf(AI);
-  $$(".ai-form").forEach((box) => {
-    const where = box.dataset.ai, T = TOOLS[t];
-    const chips = Object.entries(TOOLS).filter(([k]) => where === "setup" || k !== "none")
-      .map(([k, v]) => `<button type="button" class="chip" role="radio" aria-checked="${k === t || (!t && k === "none" && where === "setup" && AI.picked)}" data-tool="${k}">${h(v.name)}</button>`).join("");
-    let body = "";
-    if (T && t !== "none") {
-      body = `<ol class="guide">${T.steps.map((x) => `<li>${x}</li>`).join("")}</ol>
-        <div class="grid">
-          ${T.key ? `<label class="wide">API key<input data-f="key" type="password" autocomplete="off" placeholder="Stored only in this browser" value="${h(AI.key)}"></label>` : ""}
-          ${T.noModel ? "" : `<label class="wide">Model<input data-f="model" placeholder="${h(t === "ollama" ? "llama3.1" : "model name")}" value="${h(AI.model)}"><span class="hint">${h(T.modelHint)}</span></label>`}
-          ${where === "settings" && t !== "builtin" ? `<label class="wide">Base URL<input data-f="base" placeholder="${h(T.base || "")}" value="${h(AI.base || T.base || "")}"></label>` : ""}
-        </div>
-        ${t === "builtin" ? `<p class="hint bstat" aria-live="polite">Checking whether this browser can run it…</p>` : ""}
-        <p class="hint">${h(T.note)}</p>`;
-    } else if (t === "none" || (!t && where === "setup" && AI.picked)) body = `<p class="hint">${h(TOOLS.none.note)}</p>`;
-    else if (where === "settings") body = `<p class="hint">Pick the AI you use to see how to connect it.</p>`;
-    box.innerHTML = `<div class="chips" role="radiogroup" aria-label="Which AI do you use?">${chips}</div>${body}`;
-  });
-  if (t === "builtin") builtinStatus().then((m) => $$(".bstat").forEach((e) => (e.textContent = m)));
-  const showFacts = t && t !== "none";
-  $(".sfacts").hidden = !showFacts;
-}
-document.addEventListener("click", (e) => {
-  const c = e.target.closest(".ai-form .chip"); if (!c) return;
-  const k = c.dataset.tool, T = TOOLS[k];
-  if (k === "none") { AI = { ...AI, tool: "none", enabled: false, picked: true }; }
-  else {
-    const changed = AI.tool !== k;
-    AI = { ...AI, tool: k, provider: T.provider, base: T.base || (changed ? "" : AI.base), model: changed ? "" : AI.model, key: changed && toolOf(AI) !== k ? (T.key ? "" : "") : AI.key, enabled: true, picked: true };
-  }
-  $("#aiEnabled").checked = AI.enabled;
-  renderAiForms(); saveAi();
-  const box = c.closest(".ai-form"); const f = box.querySelector("input[data-f]"); if (f) f.focus(); else box.querySelector(`.chip[data-tool="${k}"]`).focus();
-});
-document.addEventListener("input", (e) => {
-  const f = e.target.closest(".ai-form input[data-f]"); if (!f) return;
-  AI[f.dataset.f] = f.value.trim();
-  $$(`.ai-form input[data-f="${f.dataset.f}"]`).forEach((o) => { if (o !== f) o.value = f.value; });
-  saveAi();
-});
+const DEF = { showPill: true, pillEverywhere: true, autoSteps: true, pageTrigger: false, coverTemplate: "" };
 
 async function loadSettings() {
   const s = await store.get(DEF);
   for (const k of ["showPill", "pillEverywhere", "autoSteps", "pageTrigger"]) $("#" + k).checked = s[k];
   $("#coverTemplate").value = s.coverTemplate;
-  AI = { ...DEF.ai, ...s.ai }; AI.tool = toolOf(AI) || AI.tool;
-  $("#aiEnabled").checked = AI.enabled; $("#aiPlain").checked = AI.plain !== false; $("#aiFacts").value = AI.facts; $("#aiStyle").value = AI.style; $("#sFacts").value = AI.facts;
-  renderAiForms();
 }
 for (const k of ["showPill", "pillEverywhere", "autoSteps", "pageTrigger"]) $("#" + k).onchange = (e) => { store.set({ [k]: e.target.checked }); said("Saved."); };
 let tplTimer = null;
 $("#coverTemplate").oninput = () => { clearTimeout(tplTimer); tplTimer = setTimeout(() => { store.set({ coverTemplate: $("#coverTemplate").value }); said("Saved."); }, 500); };
-let aiTimer = null;
-const saveAi = () => { clearTimeout(aiTimer); aiTimer = setTimeout(() => { const { picked, ...ai } = AI; store.set({ ai }); said("Saved."); }, 300); };
-$("#aiPlain").onchange = (e) => { AI.plain = e.target.checked; saveAi(); };
-$("#aiEnabled").onchange = (e) => { AI.enabled = e.target.checked; if (AI.enabled && (!AI.tool || AI.tool === "none")) AI.tool = ""; renderAiForms(); saveAi(); };
-for (const [id, k] of [["aiFacts", "facts"], ["aiStyle", "style"], ["sFacts", "facts"]]) $("#" + id).addEventListener("input", (e) => { AI[k] = e.target.value; if (k === "facts") { if (id !== "aiFacts") $("#aiFacts").value = e.target.value; if (id !== "sFacts") $("#sFacts").value = e.target.value; } saveAi(); });
-const BUILTIN_MSG = { available: "Ready: this browser can run it.", downloadable: "This browser can run it. Press Test to download the model (one time).", downloading: "The model is downloading. Keep this tab open.", unavailable: "This browser or computer can't run Chrome's built-in AI. Ollama or LM Studio work on most computers." };
-async function builtinStatus() {
-  if (typeof LanguageModel === "undefined") return "This browser doesn't include Chrome's built-in AI (it needs desktop Chrome 138 or later). Ollama or LM Studio work on most computers.";
-  try { return BUILTIN_MSG[await LanguageModel.availability()] || "Unknown status."; } catch (e) { return "Couldn't check: " + e.message; }
-}
-// Downloading the built-in model needs a click on this page, so Test starts it here before the first draft.
-async function ensureBuiltin(out) {
-  if (typeof LanguageModel === "undefined") throw new Error("this browser doesn't include Chrome's built-in AI");
-  const a = await LanguageModel.availability();
-  if (a === "unavailable") throw new Error("this browser or computer can't run Chrome's built-in AI");
-  if (a === "available") return;
-  out.textContent = "Downloading the model…";
-  const session = await LanguageModel.create({ monitor(m) { m.addEventListener("downloadprogress", (e) => (out.textContent = `Downloading the model… ${Math.round(e.loaded * 100)}%`)); } });
-  session.destroy();
-}
-async function testAi(out) {
-  const T = TOOLS[toolOf(AI)];
-  if (!T || toolOf(AI) === "none") { out.textContent = "Pick the AI you use first."; return; }
-  if (T.key && !AI.key) { out.textContent = "Paste your API key first."; return; }
-  if (T.modelHint && /Required/.test(T.modelHint) && !AI.model) { out.textContent = "Enter a model name first."; return; }
-  if (!AI.facts.trim()) { out.textContent = "Add a few facts about yourself first (your resume text works)."; return; }
-  clearTimeout(aiTimer); const { picked, ...ai } = AI; await store.set({ ai });
-  if (AI.tool === "builtin") { try { await ensureBuiltin(out); } catch (e) { out.textContent = "Can't use it: " + e.message + "."; return; } }
-  out.textContent = "Drafting…";
-  const r = await chrome.runtime.sendMessage({ type: "draft-test" }).catch((e) => ({ error: String(e) }));
-  out.textContent = !r ? "No reply." : r.error === "setup" ? "Turn drafting on and finish the steps above first." : r.error ? "Error: " + r.error : r.needs_you ? "Connected. (The model asked for more facts: " + r.needs_you + ")" : "Connected: “" + r.text.slice(0, 160) + "”";
-}
-$("#aiTest").onclick = () => testAi($("#aiTestOut"));
-$("#sTest").onclick = () => testAi($("#sTestOut"));
 $("#rerunSetup").onclick = () => openSetup();
 $("#wipe").onclick = async () => { if (!confirm("Delete every application and saved answer? Settings stay.")) return; await store.set({ apps: [], learned: [] }); APPS = []; LEARNED = []; renderApps(); renderAnswers(); said("Deleted."); };
 
 // ---------- setup ----------
 let step = 0;
 function showStep(n) {
-  step = Math.max(0, Math.min(4, n));
+  step = Math.max(0, Math.min(3, n));
   $$(".step").forEach((s) => (s.hidden = +s.dataset.s !== step));
   $$(".steps i").forEach((i, k) => i.classList.toggle("on", k <= step));
-  $("#sBack").hidden = step === 0; $("#sNext").textContent = step === 4 ? "Done" : step === 0 ? "Get started" : "Next";
+  $("#sBack").hidden = step === 0; $("#sNext").textContent = step === 3 ? "Done" : step === 0 ? "Get started" : "Next";
   $(".sbody").scrollTop = 0;
 }
 function openSetup(at) { $("#setup").hidden = false; showStep(at || 0); $("#sNext").focus(); }
@@ -409,7 +308,7 @@ async function closeSetup() {
   $("#setup").hidden = true; await store.set({ setupDone: true });
   if (/^#setup/.test(location.hash)) { history.replaceState(null, "", "#apps"); showTab("apps"); }
 }
-$("#sNext").onclick = () => (step === 4 ? closeSetup() : showStep(step + 1));
+$("#sNext").onclick = () => (step === 3 ? closeSetup() : showStep(step + 1));
 $("#sBack").onclick = () => showStep(step - 1);
 $("#sSkip").onclick = closeSetup;
 $("#setup").addEventListener("keydown", (e) => { if (e.key === "Escape") closeSetup(); });
@@ -421,7 +320,7 @@ $("#setup").addEventListener("keydown", (e) => { if (e.key === "Escape") closeSe
   renderApps(); renderAnswers(); loadSettings(); loadBase();
   const tab = location.hash.slice(1);
   showTab(["apps", "profile", "answers", "settings"].includes(tab) ? tab : "apps");
-  if (tab === "setup-ai") openSetup(4); else if (tab === "setup" || !s.setupDone) openSetup();
+  if (tab === "setup" || !s.setupDone) openSetup();
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== "local") return;
     if (c.apps) { APPS = c.apps.newValue || []; renderApps(); }

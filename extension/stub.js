@@ -10,11 +10,13 @@
   if (!KNOWN && !JOBISH.test(location.href + " " + document.title)) return;
   window.__jobAutofillStub = true;
   // False once the extension is reloaded or updated: this copy of the script can no longer reach it.
-  const extAlive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
+  const extAlive = () => { try { return !!(typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id); } catch (e) { return false; } };
+  if (!extAlive()) return;
+  if (document.contentType && !/html/i.test(document.contentType)) return;
   // UI left by a previous copy of the extension (before an update) can't work any more. Hide and rename it too,
   // because the old copy's watcher may re-append it.
   if (!window.__jobAutofill) for (const id of ["job-autofill-pill", "job-autofill-panel", "job-autofill-launcher"]) { const n = document.getElementById(id); if (n) { n.id = id + "-stale"; n.style.setProperty("display", "none", "important"); n.remove(); } }
-  const VERSION = chrome.runtime.getManifest().version;
+  const VERSION = (() => { try { return chrome.runtime && chrome.runtime.getManifest ? chrome.runtime.getManifest().version : ""; } catch (e) { return ""; } })();
   const isTop = window === top;
   const fields = () => document.querySelectorAll("input:not([type=hidden]):not([type=search]):not([type=submit]):not([type=button]), select, textarea");
   // Off-ATS pages need more than three inputs: an email field plus a resume upload or "apply / application" wording.
@@ -51,7 +53,8 @@
   });
 
   // UI font (Geist, OFL): loaded from bytes so pages can't read extension files and font-src CSP doesn't apply.
-  const loadFont = () => window.__jaFont || (window.__jaFont = chrome.runtime.sendMessage({ type: "font" }).then((r) => {
+  const loadFont = () => Promise.resolve(); // System font now.
+  const loadFontGeist = () => window.__jaFont || (window.__jaFont = chrome.runtime.sendMessage({ type: "font" }).then((r) => {
     if (!r || !r.b64 || [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Autofill Sans")) return;
     const b = atob(r.b64); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
     const ff = new FontFace("Autofill Sans", u.buffer, { weight: "100 900" });
@@ -81,7 +84,7 @@
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== "local" || !c.theme || !pill) return;
     THEME = c.theme.newValue || "auto";
-    const b = pill.shadowRoot.querySelector(".b"); if (b) b.classList.toggle("dark", THEME === "dark" || (THEME === "auto" && pageIsDark()));
+    const b = pill && pill.shadowRoot && pill.shadowRoot.querySelector(".b"); if (b) b.classList.toggle("dark", THEME === "dark" || (THEME === "auto" && pageIsDark()));
   });
   // On-page button: one click fills the form. Hidden on login pages, tiny iframes, and once the panel is up.
   let pill = null, shown = false, dismissed = false, ON = false;
@@ -96,7 +99,7 @@
     try { await (await engine()).run({ variant: s.variant }); } catch (e) {}
   }
   // The panel hides this button while it is open and shows it again when closed.
-  window.__jobAutofillPill = { show: () => { if (ON) showPill(); }, hide: (animate) => { if (!pill) return; const p = pill; pill = null; const b = p.shadowRoot.querySelector(".b"); if (animate && b && !matchMedia("(prefers-reduced-motion: reduce)").matches) { b.classList.add("out"); setTimeout(() => p.remove(), 180); } else p.remove(); } };
+  window.__jobAutofillPill = { show: () => { if (ON) showPill(); }, hide: (animate) => { if (!pill) return; const p = pill; pill = null; const b = p.shadowRoot && p.shadowRoot.querySelector(".b"); if (animate && b && !matchMedia("(prefers-reduced-motion: reduce)").matches) { b.classList.add("out"); setTimeout(() => p.remove(), 180); } else p.remove(); } };
   function showPill() {
     if (pill || dismissed || document.getElementById("job-autofill-panel") || innerWidth < 360 || innerHeight < 300 || isLogin() || !hasForm()) return;
     shown = true;
@@ -105,10 +108,10 @@
     const sh = pill.attachShadow({ mode: "open" });
     sh.innerHTML = `<style>
       :host{all:initial}
-      .b{--glass:rgba(250,248,243,.82);--edge:rgba(255,255,255,.75);--sheen:rgba(255,255,255,.5);--ink:#16130f;--rule:rgba(22,19,15,.12);--sh:0 0 0 1px rgba(22,19,15,.08),0 1px 0 0 rgba(255,255,255,.6) inset,0 14px 36px -6px rgba(22,19,15,.3);
+      .b{--glass:rgba(250,250,252,.74);--edge:rgba(255,255,255,.7);--sheen:rgba(255,255,255,.55);--ink:#1d1d1f;--rule:rgba(0,0,0,.1);--sh:0 0 0 .5px rgba(0,0,0,.1),0 1px 0 rgba(255,255,255,.8) inset,0 14px 36px -8px rgba(20,20,50,.3);
         position:fixed;right:16px;bottom:var(--ja-bottom,16px);z-index:2147483646;display:flex;align-items:stretch;border-radius:12px;background:linear-gradient(150deg,var(--sheen),transparent 45%),var(--glass);-webkit-backdrop-filter:blur(32px) saturate(1.9);backdrop-filter:blur(32px) saturate(1.9);border:1px solid var(--edge);box-shadow:var(--sh);color:var(--ink);
-        font:620 13.5px/1 "Autofill Sans","Allo",-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow:hidden;animation:in .4s cubic-bezier(.22,1,.36,1)}
-      .b.dark{--glass:rgba(22,20,18,.82);--edge:rgba(255,255,255,.16);--sheen:rgba(255,255,255,.09);--ink:#f4f0e8;--rule:rgba(255,255,255,.12);--sh:0 0 0 1px rgba(0,0,0,.35),0 1px 0 0 rgba(255,255,255,.1) inset,0 14px 36px -6px rgba(0,0,0,.55)}
+        font:600 13px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden;animation:in .4s cubic-bezier(.22,1,.36,1)}
+      .b.dark{--glass:rgba(38,38,44,.74);--edge:rgba(255,255,255,.12);--sheen:rgba(255,255,255,.07);--ink:#f5f5f7;--rule:rgba(255,255,255,.12);--sh:0 0 0 .5px rgba(0,0,0,.5),0 1px 0 rgba(255,255,255,.08) inset,0 14px 36px -8px rgba(0,0,0,.65)}
       @keyframes in{from{opacity:0;transform:translateY(8px) scale(.98)}}
       .b.out{opacity:0;transform:translateY(8px) scale(.96);transition:opacity .18s,transform .18s cubic-bezier(.22,1,.36,1)}
       button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background .2s}
@@ -120,15 +123,17 @@
       @media (prefers-reduced-motion:reduce){.b{animation:none}}
       @media (prefers-reduced-transparency:reduce){.b{background:var(--glass);-webkit-backdrop-filter:none;backdrop-filter:none}}</style>
       <div class="b${THEME === "dark" || (THEME === "auto" && pageIsDark()) ? " dark" : ""}"><button class="go" title="Fill this form (⌥⇧F)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v9M4 7.5 8 11.5l4-4M3 14h10"/></svg><span class="t">Fill form</span></button><span class="k">⌥⇧F</span><button class="x" title="Hide on this page" aria-label="Hide the Fill form button">×</button></div>`;
-    sh.querySelector(".x").onclick = () => { dismissed = true; pill.remove(); pill = null; };
+    const xBtn = sh.querySelector(".x"), go = sh.querySelector(".go");
+    if (!xBtn || !go) { pill = null; return; }
+    xBtn.onclick = () => { dismissed = true; pill.remove(); pill = null; };
     const node = pill; keepAttached(node, () => pill === node && !document.getElementById("job-autofill-panel"));
-    sh.querySelector(".go").onclick = async () => {
-      const go = sh.querySelector(".go");
-      if (!extAlive()) { go.querySelector(".t").textContent = "Extension updated. Reload the page."; return; }
-      go.querySelector(".t").textContent = "Filling…"; go.disabled = true;
+    go.onclick = async () => {
+      const label = go.querySelector(".t");
+      if (!extAlive()) { if (label) label.textContent = "Extension updated. Reload the page."; return; }
+      if (label) label.textContent = "Filling…"; go.disabled = true;
       try { await (await engine()).run({ variant: "auto" }); } catch (err) {
-        if (!extAlive() || /context invalidated/i.test(String(err))) { go.querySelector(".t").textContent = "Extension updated. Reload the page."; return; }
-        go.querySelector(".t").textContent = "Fill failed. Click the toolbar icon."; console.warn("[job-autofill]", err); return;
+        if (!extAlive() || /context invalidated/i.test(String(err))) { if (label) label.textContent = "Extension updated. Reload the page."; return; }
+        if (label) label.textContent = "Fill failed. Click the toolbar icon."; console.warn("[job-autofill]", err); return;
       }
       if (pill) { pill.remove(); pill = null; }
     };
@@ -144,7 +149,7 @@
     if (shown) return;
     // Single-page apps (Workday, Ashby) render the form late: watch for it, throttled, for up to 60 s.
     let t = null;
-    const mo = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; showPill(); if (shown) mo.disconnect(); }, 500); });
+    const mo = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; if (!extAlive()) return mo.disconnect(); showPill(); if (shown) mo.disconnect(); }, 500); });
     mo.observe(document.documentElement, { childList: true, subtree: true });
     setTimeout(() => mo.disconnect(), 60000);
   }, () => {});

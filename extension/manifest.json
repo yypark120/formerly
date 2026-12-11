@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Formerly",
-  "version": "2.0.0",
-  "description": "Fills job applications from your own profile, attaches the right resume, tracks what you applied to and learns new answers. Optional AI drafting with your own key. Never submits.",
+  "version": "3.0.0",
+  "description": "Fills job applications from your own profile, attaches the right resume, tracks what you applied to and learns new answers. Never submits.",
   "permissions": [
     "activeTab",
     "scripting",
-    "offscreen",
     "storage",
     "unlimitedStorage"
   ],
@@ -33,9 +32,7 @@
     "*://*.dayforcehcm.com/*",
     "*://*.eightfold.ai/*",
     "*://*.joinhandshake.com/*",
-    "https://*/*",
-    "http://127.0.0.1/*",
-    "http://localhost/*"
+    "https://*/*"
   ],
   "background": {
     "service_worker": "background.js"
