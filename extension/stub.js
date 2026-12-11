@@ -19,7 +19,7 @@
   const VERSION = (() => { try { return chrome.runtime && chrome.runtime.getManifest ? chrome.runtime.getManifest().version : ""; } catch (e) { return ""; } })();
   const isTop = window === top;
   // Counts controls inside open shadow roots too (SmartRecruiters' form is all web components).
-  const deep = (root, sel) => { const out = [...root.querySelectorAll(sel)]; for (const n of root.querySelectorAll("*")) if (n.shadowRoot) out.push(...deep(n.shadowRoot, sel)); return out; };
+  const deep = (root, sel) => { const out = [...root.querySelectorAll(sel)]; for (const n of root.querySelectorAll("*")) if (n.shadowRoot && !/^job-autofill/.test(n.id)) out.push(...deep(n.shadowRoot, sel)); return out; };
   const fields = () => deep(document, "input:not([type=hidden]):not([type=search]):not([type=submit]):not([type=button]), select, textarea");
   // Off-ATS pages need more than three inputs: an email field plus a resume upload or "apply / application" wording.
   const looksLikeApplication = () => {

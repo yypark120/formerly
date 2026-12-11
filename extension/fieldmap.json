@@ -46,7 +46,7 @@
     },
     {
       "id": "prior_emp",
-      "re": "(previously|ever|formerly|currently or previously) (been )?(employed|worked|work)|former (employee|worker|contractor)|worked (for|at|with) .{0,40}(before|previously|in the past)|(are|were) you (a )?(current|former) (employee|worker)",
+      "re": "(previously|ever|formerly|currently or previously) (been )?(employed|worked|work)|former (employee|worker|contractor)|worked (for|at|with) .{0,40}(before|previously|in the past)|(are|were) you (a )?(current|former) (employee|worker)|(have you|did you) (ever )?(previously )?applied (for a (job|position) |for a role )?(with|to|at) (us|this company|.{0,40}) before|previously applied",
       "answer": "answers.prior_employment"
     },
     {
@@ -208,14 +208,14 @@
     },
     {
       "id": "school",
-      "re": "school|university|college|institution",
+      "re": "school|university|college|institution|where (are|do) you (currently )?(a )?(student|study|studying|attend|enrolled)",
       "answer": "education.school",
       "compose": {
         "text": "education.school.0",
         "choices": "education.school",
         "search": "education.school_search"
       },
-      "not": "high school|graduat|year|degree"
+      "not": "high school|graduat|year|degree|school type|type of school"
     },
     {
       "id": "degree",
@@ -342,9 +342,7 @@
       "id": "addr1",
       "re": "address( line)? ?1|street|^address$|mailing address|home address",
       "answer": "address.line1",
-      "kinds": [
-        "text"
-      ]
+      "kinds": ["text", "choice"]
     },
     {
       "id": "city",
@@ -495,7 +493,9 @@
       "hosts": "jobvite\\.com",
       "selectors": {},
       "resume": "input[type=file]",
-      "title": ".jv-header, h2.jv-header, h1, h2"
+      "title": ".jv-header, h2.jv-header, h1, h2",
+      "next": "button[ng-click='nextStep()'], button[type=submit][aria-label='Send Application']",
+      "multi_step": true
     },
     "breezy": {
       "hosts": "breezy\\.hr",

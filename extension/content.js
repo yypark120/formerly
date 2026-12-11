@@ -134,7 +134,7 @@
   function deepAll(root, sel) {
     const out = [...root.querySelectorAll(sel)];
     if (!hasShadow()) return out;
-    for (const n of root.querySelectorAll("*")) if (n.shadowRoot) out.push(...deepAll(n.shadowRoot, sel));
+    for (const n of root.querySelectorAll("*")) if (n.shadowRoot && !/^job-autofill/.test(n.id)) out.push(...deepAll(n.shadowRoot, sel)); // never our own panel
     return out;
   }
   // Single-page apps add their components late, so look again at most once a second until some appear.
@@ -142,7 +142,7 @@
   function hasShadow() {
     if (SHADOW || Date.now() - SHADOW_AT < 1000) return SHADOW;
     SHADOW_AT = Date.now();
-    for (const n of document.querySelectorAll("*")) if (n.shadowRoot) return (SHADOW = true);
+    for (const n of document.querySelectorAll("*")) if (n.shadowRoot && !/^job-autofill/.test(n.id)) return (SHADOW = true);
     return false;
   }
   const deepText = (n) => (n.textContent || "") + (hasShadow() ? deepAll(n, "*").filter((x) => x.shadowRoot).map((x) => x.shadowRoot.textContent || "").join(" ") : "");
@@ -158,7 +158,10 @@
     }
     if (!parts.join("").trim()) { const w = el.closest("label"); if (w) parts.push(textOf(w)); }
     if (!parts.join("").trim() && el.getAttribute("aria-label")) parts.push(el.getAttribute("aria-label"));
-    return parts.join(" ").trim();
+    let t = parts.join(" ");
+    // A <label> wrapped around a <select> also holds every option ("Race Decline Hispanic White ..."): drop them.
+    if (el.tagName === "SELECT") for (const o of el.options) if (o.text.trim()) t = t.replace(o.text.trim(), " ");
+    return t.replace(/\s+/g, " ").trim();
   }
   // Largest ancestor that holds no form controls other than `members`.
   function container(members) {
@@ -260,6 +263,11 @@
       const want = +g[3] * 12 + (g[2] && T.monthNum(g[2]) ? T.monthNum(g[2]) : g[1] === "after" ? 12 : 1);
       const have = +e.end_year * 12 + (T.monthNum(e.end_month) || 6);
       return yn("grad_before", g[1] === "after" ? have > want : g[1] === "by" ? have <= want : have < want);
+    }
+    // "Did you graduate?" / "Have you graduated?": not until the graduation date has passed.
+    if (/^(did|have) you graduate(d)?\b/.test(nq) && e.end_year && T) {
+      const now = new Date(), have = +e.end_year * 12 + (T.monthNum(e.end_month) || 6);
+      return yn("graduated", have <= now.getFullYear() * 12 + now.getMonth() + 1);
     }
     const a = nq.match(/\b(?:live|reside|located|based) (?:in|near|around) (?:the )?([a-z .'-]{2,40}?) (?:area|metro|metropolitan area|region)\b/);
     if (a && !/\b(united states|u\.?s\.?a?|country)\b/.test(a[1])) {
@@ -465,6 +473,8 @@
     return opts;
   }
   function comboValue(el) {
+    // react-widgets (Paylocity): the div itself is the combobox and shows its value inside.
+    if (el.tagName === "DIV" && el.getAttribute("role") === "combobox") return textOf(el.querySelector(".rw-input, [class*=value]") || el).replace(/^--$/, "");
     const ctl = el.closest("[class*=control]") || el.closest("[class*=container]") || el.closest("[class*=select]");
     const sv = ctl && ctl.querySelector("[class*=single-value], [class*=singleValue], [class*=multi-value__label]");
     if (sv) return textOf(sv);
@@ -636,7 +646,7 @@
     }
     // 1) files first: parsers (Lever) overwrite fields, so we fill text after.
     const files = discover(document).filter((f) => f.kind === "file");
-    let waitAfterFiles = 0;
+    let waitAfterFiles = 0, RESUME_DONE = false;
     for (const f of files) {
       handled.add(f.el);
       if (!f.el.isConnected) continue;
@@ -644,16 +654,20 @@
       const around = norm(textOf(container([f.el])).slice(0, 200));
       const COVER = /cover\s*letter|letter of (interest|intent|motivation)|motivation(al)? letter/;
       const classify = (t) => (COVER.test(t) ? "cover" : /transcript/.test(t) ? "transcript" : /resume|\bcv\b/.test(t) ? "resume" : null);
-      const primary = atsCfg.resume && f.el.matches(atsCfg.resume.split(",")[0]);
+      // The site's resume input is the first element its selector matches (Jobvite's selector is just input[type=file]).
+      const primary = atsCfg.resume && f.el === files.map((x) => x.el).find((x) => x.matches(atsCfg.resume.split(",")[0]));
       if (atsCfg.ignore_files && !primary && rx(atsCfg.ignore_files).test(around)) { report.skipped.push({ q: "autofill-from-resume upload (ignored)" }); continue; }
       let which = primary ? "resume" : classify(own) || classify(around) || (atsCfg.resume && f.el.matches(atsCfg.resume) && /attach|upload/.test(around) ? "resume" : null);
+      // One resume per form: a second upload that is "resume" only by the catch-all selector (Jobvite's
+      // Additional Files) stays empty.
+      if (which === "resume" && !primary && RESUME_DONE && !classify(own) && !classify(around)) { report.skipped.push({ q: "extra upload (left empty)" }); continue; }
       if (which === "cover") { const cl = fieldQuestion(f.el) || "Cover letter"; coverField(f.el, "file", cl); miss(f, cl.replace(/\s*\*\s*$/, "") + " upload" + (/\*/.test(cl) ? "*" : ""), "manual (cover letter)", f.el); continue; }
-      if (!which) { miss(f, fieldQuestion(f.el) || "File upload", "unknown upload", f.el); continue; }
-      if (f.el.files && f.el.files.length) { done(f, which, "already attached"); continue; }
-      if (which === "resume" && rx(esc(profile.resume.attach_as)).test(textOf(container([f.el])))) { done(f, "resume", "already attached"); continue; }
+      if (!which) { const q = fieldQuestion(f.el) || "File upload"; if (isRequired(f.el, q)) miss(f, q, "unknown upload", f.el); else report.skipped.push({ q: q.slice(0, 90) }); continue; }
+      if (f.el.files && f.el.files.length) { if (which === "resume") RESUME_DONE = true; done(f, which, "already attached"); continue; }
+      if (which === "resume" && rx(esc(profile.resume.attach_as)).test(textOf(container([f.el])))) { RESUME_DONE = true; done(f, "resume", "already attached"); continue; }
       const file = await chrome.runtime.sendMessage({ type: "file", which, variant: routed.variant });
       if (!file || file.error) { miss(f, (fieldQuestion(f.el) || which).slice(0, 100), (file ? file.error : "file missing") + (which === "transcript" ? " (transcript: attach by hand)" : ""), f.el); continue; }
-      if (await attachFile(f.el, file)) { if (which === "resume") { FILE_EL = f.el; ATTACHED = routed.variant; } LAST.push({ kind: "file", els: [f.el], expect: file.name, q: which }); done(f, which, file.name + (which === "resume" ? ` (${routed.variant})` : "")); waitAfterFiles = Math.max(waitAfterFiles, atsCfg.resume_wait_ms || 0); }
+      if (await attachFile(f.el, file)) { if (which === "resume") { RESUME_DONE = true; FILE_EL = f.el; ATTACHED = routed.variant; } LAST.push({ kind: "file", els: [f.el], expect: file.name, q: which }); done(f, which, file.name + (which === "resume" ? ` (${routed.variant})` : "")); waitAfterFiles = Math.max(waitAfterFiles, atsCfg.resume_wait_ms || 0); }
       else miss(f, which, "attach failed", f.el);
     }
     if (waitAfterFiles) await waitQuiet(waitAfterFiles, 400, true);
@@ -686,7 +700,7 @@
         let m = matchRule(fm, profile, rawQ, f.kind, el, ats, company);
         if (m && m.skip) { report.skipped.push({ q: rawQ.slice(0, 90) }); continue; }
         const isEssay = f.kind === "text" && (el.tagName === "TEXTAREA" || norm(rawQ).length > 60);
-        if (isEssay && (!m || !m.ans || (m.rule && !["outside", "relatives", "if_yes_followup"].includes(m.rule.id)))) {
+        if (isEssay && (!m || !m.ans || (m.rule && !["outside", "relatives", "if_yes_followup", "heard"].includes(m.rule.id)))) {
           const b = bankAnswer(profile, rawQ, routed.variant, el);
           if (b && b.text) {
             snap(f, els);
@@ -702,9 +716,11 @@
           continue;
         }
         const { ans, rule } = m;
+        // Inside a work-history entry, "City", "State", "Start Date" belong to that job, not to the applicant.
+        if (["addr1", "city", "state", "zip", "county", "country", "location", "start_date", "phone"].includes(rule.id) && inJobEntry(el)) { report.skipped.push({ q: ("work entry: " + rawQ).slice(0, 90) }); continue; }
         if (rule.id === "if_yes_followup") {
           if (!/^no\b/i.test(lastChoice || "")) { miss(f, rawQ, "follow-up to a Yes answer (yours)", el); continue; }
-        } else if (f.kind === "text" && el.tagName === "TEXTAREA" && !["outside", "relatives", "learned"].includes(rule.id)) { miss(f, rawQ, "essay / free text (yours)", el); continue; }
+        } else if (f.kind === "text" && el.tagName === "TEXTAREA" && !["outside", "relatives", "learned", "heard"].includes(rule.id)) { miss(f, rawQ, "essay / free text (yours)", el); continue; }
         let ok = false, val = "";
         // A checkbox that is one option of a group ("Yes, I have…" / "No, I do not…" / "I do not want to answer")
         // is ticked only when its own label starts with the answer.
@@ -731,7 +747,11 @@
           else if (f.kind === "check") {
             ok = fillCheck(el, checkWant); val = checkWant ? "checked" : "left unchecked";
           } else if (f.sub === "select") { ok = fillSelect(el, ans); val = el.selectedOptions[0] && el.selectedOptions[0].text; }
-          else if (f.sub === "combo") { ok = await fillCombo(el, ans); val = comboValue(el); }
+          else if (f.sub === "combo") {
+            ok = await fillCombo(el, ans); val = comboValue(el);
+            // An address box with suggestions still takes free text when none of them matches.
+            if (!ok && rule.id === "addr1" && el.tagName === "INPUT") { ok = await fillText(el, { text: ans.text }); val = ans.text; }
+          }
           else if (f.sub === "radio") { ok = await fillRadios(els, ans, f.labels); val = f.labels[els.findIndex((r) => r.checked)]; }
           else if (f.sub === "buttons") { ok = await fillButtons(els, ans); val = ans.text; }
           else if (f.sub === "checks") {
@@ -760,6 +780,16 @@
     out.summary = `filled ${report.filled.length} / unfilled ${report.unfilled.length} (${report.unfilled.filter((u) => u.required).length} required) · ${report.variant} · ${report.ms} ms`;
     try { chrome.runtime.sendMessage({ type: "report", report: out }); } catch (e) {}
     return out;
+  }
+
+  // ---------- work-history entries ----------
+  function inJobEntry(el) {
+    for (let c = up(el), i = 0; c && i < 6; c = up(c), i++) {
+      const ctrls = deepAll(c, CONTROL_SEL);
+      if (ctrls.length > 20) return false;
+      if (ctrls.some((x) => x !== el && /^(company|employer|organi[sz]ation)( name)?$/.test(labelFor(x)))) return true;
+    }
+    return false;
   }
 
   // ---------- split date boxes ----------
@@ -959,7 +989,7 @@
     const say = (t, bad) => PANEL && PANEL.say && PANEL.say(t, bad);
     const btn = [...document.querySelectorAll(atsCfg.next)].find((b) => b.offsetParent !== null && !b.disabled);
     if (!btn) return;
-    const label = norm(textOf(btn) || btn.getAttribute("aria-label") || "");
+    const label = norm(textOf(btn) || btn.getAttribute("aria-label") || "").replace(/^[^a-z]+|[^a-z]+$/g, ""); // "Next →"
     if (NEXT_NEVER.test(label)) { say("Last step. Review the application, then submit it yourself."); return; }
     if (!NEXT_OK.test(label)) return;
     const req = report.unfilled.filter((u) => u.required && !isFilled(u));
@@ -969,13 +999,32 @@
     if (empty) { say(`“${(fieldQuestion(empty) || "A required field").replace(/\s*\*\s*$/, "").slice(0, 60)}” still needs an answer before the next page.`); return; }
     if (ADVANCES >= 15) return;
     say("Everything required is filled. Going to the next page…");
-    const sig = stepSig();
-    await sleep(1500);
-    if (stepSig() !== sig || (PANEL && PANEL.report !== report)) return; // the page changed or the user started editing
+    // Wait for the page to hold still (Jobvite keeps re-rendering after an upload); stop if the user starts editing.
+    let sig = "";
+    for (let i = 0; ; i++) {
+      sig = stepSig();
+      await sleep(1500);
+      if (PANEL && PANEL.report !== report) return;
+      if (stepSig() === sig) break;
+      if (i === 2) { say("The page is still changing. Click its next button when it's ready.", true); return; }
+    }
     ADVANCES++;
+    // The next step shows fields that weren't on screen before; a rejected click only hides or keeps them.
+    const CTRL = "input:not([type=hidden]):not([type=file]), select, textarea, button[aria-haspopup=listbox]";
+    const before = new Set(deepAll(document, CTRL).filter(visible));
+    const moved = () => deepAll(document, CTRL).some((e) => visible(e) && !before.has(e) && !e.closest("#job-autofill-panel"));
     realClick(btn);
-    await sleep(5000);
-    if (stepSig() === sig) say("The site didn't move on. Check the page for errors, then click its next button.", true);
+    // Jobvite rejects the first Next (it re-checks the resume and collapses the form) and accepts the next one;
+    // retry for ~20 s from the page's own world, unless the page moves on or the user starts editing.
+    for (let i = 0; i < 5; i++) {
+      await sleep(4000);
+      if (moved() || !btn.isConnected || (PANEL && PANEL.report !== report)) break;
+      btn.setAttribute("data-formerly-next", "1");
+      try { await chrome.runtime.sendMessage({ type: "main-click", selector: "[data-formerly-next]" }); } catch (e) {}
+      btn.removeAttribute("data-formerly-next");
+    }
+    await sleep(1000);
+    if (!moved()) say("The site didn't move on. Check the page for errors, then click its next button.", true);
   }
 
   // ---------- repeating sections: work experience and education ----------
@@ -993,7 +1042,7 @@
   }
   // A <select> with no label of its own often names itself in its empty first option ("Month...", "Year...").
   const selectHint = (el) => { const t = el.tagName === "SELECT" && el.options[0] && !el.options[0].value ? el.options[0].text.replace(/[.…]+$/, "").trim() : ""; return /^(month|year|day)$/i.test(t) ? t : ""; };
-  const labelFor = (el) => norm(ownLabel(el) || el.getAttribute("aria-label") || el.placeholder || selectHint(el) || el.name || el.id || "");
+  const labelFor = (el) => norm(ownLabel(el) || el.getAttribute("aria-label") || el.placeholder || selectHint(el) || el.getAttribute("data-for") || el.name || el.id || ""); // data-for: Paylocity
   // Text of the nearest labelled wrapper: Ashby puts "Start Date" on a div holding the month and year selects.
   function wrapperLabel(el) {
     for (let n = el.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {

@@ -90,6 +90,9 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     case "inject": // from stub.js: load the engine into the asking frame only
       if (!sender.tab) return false;
       return reply(chrome.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId] }, files: ENGINE }).then(() => ({ ok: true })));
+    case "main-click": // the page's own world: some sites (Jobvite) ignore clicks from the extension's world
+      if (!sender.tab || !/^\[data-formerly-next\]$/.test(msg.selector)) return false;
+      return reply(chrome.scripting.executeScript({ target: { tabId: sender.tab.id, frameIds: [sender.frameId] }, world: "MAIN", func: (sel) => { const b = document.querySelector(sel); if (b) b.click(); return !!b; }, args: [msg.selector] }).then((r) => ({ ok: !!(r && r[0] && r[0].result) })));
     case "report":
       if (sender.tab) chrome.storage.session.set({ ["report_" + sender.tab.id]: msg.report });
       return false;

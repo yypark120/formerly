@@ -30,7 +30,7 @@ const cases = [
   ["This role is based out of our Alpharetta, GA office. Are you willing and able to work in the office 3 days per week?", "onsite"],
   ["Are you Hispanic/Latino?", "hispanic"], ["Please identify your race", "race"], ["Veteran Status", "veteran"],
   ["Disability Status", "disability"], ["Gender", "gender"], ["Are you transgender?", "transgender"],
-  ["How did you hear about this job?", "heard"], ["Are you willing to relocate?", "relocate"],
+  ["How did you hear about this job?", "heard"], ["Are you willing to relocate?", "relocate"], ["Have you applied for a job with us before?", "prior_emp"],
   ["Are you able to work from our Boulder, CO, office location? If not, unfortunately you are ineligible for our program.", "onsite"],
   ["Start date month", "edu_start_mo"], ["End date year", "edu_end_yr"], ["What is your graduation date?", "grad_date"],
   ["What is your earliest available start date?", "start_date"], ["When would you be available if an offer was accepted?", "start_date"], ["GPA", "gpa"], ["School", "school"], ["Degree", "degree"],
@@ -41,6 +41,7 @@ const cases = [
   ["Are you a citizen of, or located in, any sanctioned country (Cuba, Iran, North Korea, Syria)?", "sanctions"],
 ];
 const textCases = [["First Name", "first_name"], ["Legal Name", "legal_name"], ["Name", "full_name"], ["Preferred First Name", "pref_name"],
+  ["Where are you currently a student? (no abbreviations please!)", "school"],
   ["Email", "email"], ["Phone", "phone"], ["LinkedIn Profile", "linkedin"], ["Address Line 1", "addr1"], ["City", "city"],
   ["Postal Code", "zip"], ["Phone Extension", null], ["In the last 5 years, have you been an employee of a U.S. federal, state, or local government?", null], ["Country Phone Code", null], ["Current location", "location"], ["If yes, please describe the nature of the activity", "if_yes_followup"]];
 let fail = 0;
