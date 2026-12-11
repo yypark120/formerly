@@ -1128,7 +1128,6 @@
   function renderPanel(report) {
     closePanel();
     loadFont();
-    if (window.__jobAutofillPill) window.__jobAutofillPill.hide(); else { const pill = document.getElementById("job-autofill-pill"); if (pill) pill.remove(); }
     const host = document.createElement("div"); host.id = "job-autofill-panel";
     const sh = host.attachShadow({ mode: "open" });
     const variants = (CFG && CFG.profile.resume.variants) || {};
@@ -1266,11 +1265,16 @@
     };
     host.style.setProperty("--ja-bottom", bottomOffset() + "px");
     document.documentElement.appendChild(host);
+    if (window.__jobAutofillPill) window.__jobAutofillPill.hide(); else { const pill = document.getElementById("job-autofill-pill"); if (pill) pill.remove(); }
     refresh();
   }
 
   // ---------- cover letter from the user's template (shown in the panel; you insert) ----------
   const DRAFTS = new Map(); // unfilled index -> { id, status, text, note }
+  const draftable = (u) => {
+    const el = (u && ((u.els && u.els[0]) || u.el)) || null;
+    return !!(el && /cover letter/.test(u.why) && (el.type === "file" || el.tagName === "TEXTAREA" || el.tagName === "INPUT"));
+  };
   async function insertDraft(i) {
     const d = DRAFTS.get(i), u = PANEL && PANEL.report.unfilled[i]; if (!d || !d.text || !u) return;
     const el = (u.els && u.els[0]) || u.el; if (!el || !el.isConnected) return;

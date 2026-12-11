@@ -133,7 +133,8 @@
       if (label) label.textContent = "Filling…"; go.disabled = true;
       try { await (await engine()).run({ variant: "auto" }); } catch (err) {
         if (!extAlive() || /context invalidated/i.test(String(err))) { if (label) label.textContent = "Extension updated. Reload the page."; return; }
-        if (label) label.textContent = "Fill failed. Click the toolbar icon."; console.warn("[job-autofill]", err); return;
+        if (label) label.textContent = /set up your profile/i.test(String(err)) ? "Set up your profile first" : "Fill failed. Click the toolbar icon.";
+        go.disabled = false; console.warn("[job-autofill]", err); return;
       }
       if (pill) { pill.remove(); pill = null; }
     };
