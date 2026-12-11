@@ -143,4 +143,4 @@ pages.
 
 ## Releasing
 
-Bump `version` in `extension/manifest.json`, commit, and run `./release.sh`. It needs the GitHub CLI, signed in. The script zips the committed `extension/` folder as `Formerly/`, tags the commit with the version, and publishes `Formerly.zip` as a GitHub Release. The README's download link always points to the latest release, so it needs no edit. Only committed files go in the zip, so git-ignored personal files are never included.
+Bump `version` in `extension/manifest.json` and push to main. A GitHub Action (`.github/workflows/release.yml`) runs the tests, zips the committed `extension/` folder as `Formerly/`, and publishes `Formerly.zip` as a release tagged with the version. The README's download link always points to the latest release, so it needs no edit. Only committed files go in the zip, so git-ignored personal files are never included. To rerun a release by hand, open the Actions tab, choose **Release**, and click **Run workflow**. It skips versions that already have a release.

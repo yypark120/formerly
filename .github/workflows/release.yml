@@ -1,0 +1,55 @@
+# Publishes Formerly.zip as a GitHub Release whenever the version in
+# extension/manifest.json changes on main. Bump the version, push, done.
+# The zip is built with git archive, so only committed files are included.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [extension/manifest.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: v
+        run: echo "tag=v$(jq -r .version extension/manifest.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Check for an existing release
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.v.outputs.tag }}" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Release ${{ steps.v.outputs.tag }} already exists; nothing to do."
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run tests
+        if: steps.exists.outputs.found == 'false'
+        run: |
+          node test/validate_roles.mjs
+          node test/rules_test.mjs
+
+      - name: Build Formerly.zip
+        if: steps.exists.outputs.found == 'false'
+        run: git archive --format=zip --prefix=Formerly/ -o Formerly.zip HEAD:extension
+
+      - name: Publish release
+        if: steps.exists.outputs.found == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" Formerly.zip \
+            --target "$GITHUB_SHA" \
+            --title "Formerly ${{ steps.v.outputs.tag }}" \
+            --generate-notes

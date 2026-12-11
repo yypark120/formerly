@@ -60,6 +60,7 @@ You can also keep the profile and resumes in the extension folder (the unzipped 
 ## Files
 
 ```
+.github/workflows/release.yml  publishes Formerly.zip as a GitHub Release when the version changes
 extension/
   manifest.json         MV3 manifest
   stub.js               small script on job sites and job-like HTTPS pages: on-page button, loads the engine on demand
@@ -76,7 +77,6 @@ extension/
   theme.js, fonts/      theme bootstrap and the Geist variable font (OFL)
   vendor/pdfjs/         pdf.js 4.10.38 (Apache-2.0), used to read resume PDFs
 claude/                 snippets a browser-automation agent can run on a page to fill or verify (needs the automation setting)
-release.sh              builds Formerly.zip from the committed extension/ folder and publishes a GitHub Release
 test/
   rules_test.mjs        offline checks for question rules and routing: node test/rules_test.mjs
   validate_roles.mjs    checks roles.json: node test/validate_roles.mjs
