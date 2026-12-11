@@ -19,6 +19,7 @@
   let APP = null; // this application: { key, url, host, company, companyKey, title, ats, variant }
   let STEP = 1, STEP_SIG = "", LAST_RUN_END = 0, WATCHING = false;
   // Ids of controls the work/education filler owns: Workday re-renders those blocks, so the elements change but the ids stay.
+  let DATE_GAPS = [], DATE_NOTES = [];
   let REP_IDS = new Set();
   const WHY_CO = /\bwhy\b.{0,40}\b(us|company|join|work (at|for|here)|interested in (this|our))\b/;
   let handled = new WeakSet(); // fields this run has dealt with; reset every run so emptied fields get refilled
@@ -157,6 +158,11 @@
     const rg = members[0].closest("[role=radiogroup],[role=group]");
     if (rg) { const t = ownLabel(rg); if (t) return t; }
     const box = container(members);
+    // Ashby: <label>Question</label><div>[Yes][No]</div>, the label pointing at the field wrapper.
+    for (let n = box, i = 0; n && i < 2; n = n.parentElement, i++) {
+      const s = n.previousElementSibling;
+      if (s && s.tagName === "LABEL" && !s.querySelector(CONTROL_SEL) && textOf(s)) return textOf(s);
+    }
     for (const cand of box.querySelectorAll("label, legend, [class*=label i], [class*=question i], [class*=title i], p, span, div")) {
       if (members.some((m) => cand.contains(m))) continue;
       const t = textOf(cand);
@@ -339,7 +345,7 @@
     el.dispatchEvent(new MouseEvent("mouseup", o));
     el.click();
   }
-  const isSubmitish = (el) => el.type === "submit" || /^(submit|apply|send|next|continue|save|sign ?in|log ?in|create account)\b/i.test(textOf(el));
+  const isSubmitish = (el) => (el.tagName === "BUTTON" ? el.getAttribute("type") === "submit" : el.type === "submit") || /^(submit|apply|send|next|continue|save|sign ?in|log ?in|create account)\b/i.test(textOf(el));
 
   // ---------- fillers ----------
   async function fillText(el, ans) {
@@ -446,6 +452,8 @@
     if (!m || isSubmitish(m.el)) return false;
     const on = (b) => b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" || /(^|[_-])(active|selected|checked)/i.test(b.className);
     if (on(m.el)) return true; // Ashby: second click toggles off
+    // A button with no type submits its form when clicked; make it a plain button first.
+    if (m.el.form && !m.el.hasAttribute("type")) m.el.setAttribute("type", "button");
     realClick(m.el);
     await sleep(30);
     return true;
@@ -478,7 +486,9 @@
     for (const el of all) {
       if (handled.has(el) || (el.id && REP_IDS.has(el.id))) continue;
       if (el.closest("#job-autofill-panel")) continue;
-      const tag = el.tagName, type = (el.type || "").toLowerCase();
+      const tag = el.tagName;
+      // A button with no type attribute reports type "submit"; only an explicit one counts (Ashby's Yes/No have none).
+      const type = (tag === "BUTTON" ? el.getAttribute("type") || "button" : el.type || "").toLowerCase();
       if (el.disabled || el.readOnly && tag !== "BUTTON" && el.getAttribute("role") !== "combobox") continue;
       if (type === "password" || type === "hidden" || type === "submit" || type === "image" || type === "reset") continue;
       if (el.closest("iframe, [class*=captcha i], [id*=captcha i]")) continue;
@@ -487,7 +497,7 @@
       if (tag === "BUTTON") {
         if (el.getAttribute("aria-haspopup") === "listbox") { if (visible(el)) fields.push({ kind: "choice", sub: "combo", el }); continue; }
         const t = norm(textOf(el));
-        if (/^(yes|no)\b/.test(t) && t.length < 40 && el.type !== "submit") {
+        if (/^(yes|no)\b/.test(t) && t.length < 40) {
           const p = el.parentElement; if (!btnGroups.has(p)) btnGroups.set(p, []); btnGroups.get(p).push(el);
         }
         continue;
@@ -864,7 +874,7 @@
     exp: { anchor: /job title|position title|^title$|^position$|role title/, partner: /company|employer|organi[sz]ation/, add: /^\+?\s*add( another| more| a)?( work| job| professional)?( experience| position| job| employment| employer)?\s*$/i, head: /work experience|employment|work history|experience/i,
       fields: [["current", /currently (work|employed)|i (currently )?work here|current (job|role|position|employer)|present/], ["description", /description|responsibilit|duties|summary|accomplish/], ["start", /\bfrom\b|start/], ["end", /^to\b|\bto$|end date|until|^end/], ["title", /job title|position|title|role/], ["company", /company|employer|organi[sz]ation/], ["location", /location|city/]] },
     edu: { anchor: /school|university|college|institution/, partner: /degree/, add: /^\+?\s*add( another| more| an?)?( education| school| degree)?\s*$/i, head: /education/i,
-      fields: [["gpa", /gpa|grade average|overall result/], ["start", /\bfrom\b|start|first year/], ["end", /^to\b|\bto$|end|graduat|last year/], ["field", /field of study|major|discipline|area of study/], ["degree", /degree/], ["school", /school|university|college|institution/]] },
+      fields: [["current", /still (a )?student|still in school|currently (enrolled|attending|studying)|in progress/], ["gpa", /gpa|grade average|overall result/], ["start", /\bfrom\b|start|first year/], ["end", /^to\b|\bto$|end|graduat|last year/], ["field", /field of study|major|discipline|area of study/], ["degree", /degree/], ["school", /school|university|college|institution/]] },
   };
   function eduEntries(profile) {
     if (Array.isArray(profile.education_history) && profile.education_history.length) return profile.education_history;
@@ -872,7 +882,17 @@
     const one = (x) => (Array.isArray(x) ? x : x ? [x] : []);
     return [{ school: one(e.school)[0], school_choices: one(e.school), degree: one(e.degree)[0], degree_choices: one(e.degree), field: one(e.discipline)[0] || e.major_text, field_choices: one(e.discipline), gpa: e.gpa_text, start: { month: e.start_month, year: e.start_year }, end: { month: e.end_month, year: e.end_year } }];
   }
-  const labelFor = (el) => norm(ownLabel(el) || el.getAttribute("aria-label") || el.placeholder || el.name || el.id || "");
+  // A <select> with no label of its own often names itself in its empty first option ("Month...", "Year...").
+  const selectHint = (el) => { const t = el.tagName === "SELECT" && el.options[0] && !el.options[0].value ? el.options[0].text.replace(/[.…]+$/, "").trim() : ""; return /^(month|year|day)$/i.test(t) ? t : ""; };
+  const labelFor = (el) => norm(ownLabel(el) || el.getAttribute("aria-label") || el.placeholder || selectHint(el) || el.name || el.id || "");
+  // Text of the nearest labelled wrapper: Ashby puts "Start Date" on a div holding the month and year selects.
+  function wrapperLabel(el) {
+    for (let n = el.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {
+      if (!n.id) continue;
+      try { const l = document.querySelector(`label[for="${CSS.escape(n.id)}"]`); if (l) return textOf(l); } catch (e) {}
+    }
+    return "";
+  }
   function blocks(kind) {
     const R = REP[kind];
     const ctrls = [...document.querySelectorAll(CONTROL_SEL)].filter((e) => e.offsetParent !== null && !e.closest("#job-autofill-panel"));
@@ -923,7 +943,12 @@
     for (const el of ctrls) {
       const l = labelFor(el) + " " + norm(textOf(container([el])).slice(0, 80));
       if (/month/.test(labelFor(el)) && mn) ok = (el.tagName === "SELECT" ? fillSelect(el, { text: T.MONTHS[mn - 1], choices: [T.MONTHS[mn - 1], T.MONTHS[mn - 1].slice(0, 3), mm, String(mn)] }) : await fillText(el, { text: mm })) || ok;
-      else if (/year/.test(labelFor(el))) ok = (el.tagName === "SELECT" ? fillSelect(el, { text: String(d.year), choices: [String(d.year)] }) : await fillText(el, { text: String(d.year) })) || ok;
+      else if (/year/.test(labelFor(el))) {
+        const y = el.tagName === "SELECT" ? fillSelect(el, { text: String(d.year), choices: [String(d.year)] }) : await fillText(el, { text: String(d.year) });
+        // A year the list doesn't offer (graduation 2028, options end at 2027) stays blank and is reported.
+        if (!y) DATE_GAPS.push(`${which === "end" ? "End" : "Start"} year: ${d.year} is not an option`);
+        ok = y || ok;
+      }
       else if (el.type === "month") ok = await fillText(el, { text: `${d.year}-${mm}` }) || ok;
       else if (el.type === "date") ok = await fillText(el, { text: `${d.year}-${mm}-01` }) || ok;
       else if (el.tagName === "INPUT") { const ph = (el.placeholder || "").toUpperCase(); ok = await fillText(el, { text: /^YYYY$/.test(ph) ? String(d.year) : `${mm}/${d.year}` }) || ok; }
@@ -936,19 +961,19 @@
     const ctrls = [...block.querySelectorAll(CONTROL_SEL)].filter((e) => e.offsetParent !== null);
     ctrls.forEach((e) => { handled.add(e); if (e.id) REP_IDS.add(e.id); });
     const dates = { start: [], end: [] };
-    let n = 0;
+    let n = 0, curBox = null;
     for (const el of ctrls) {
       if (el.tagName === "BUTTON" && !el.getAttribute("aria-haspopup")) continue;
       const own = labelFor(el);
       // Month/Year sub-fields take their meaning (From/To) from the group around them.
       // Workday wraps each date in a group that only reads "MM / YYYY"; its ids say startDate / endDate.
       const idHint = /start-?date|first-?year/i.test(el.id) ? " start" : /end-?date|last-?year/i.test(el.id) ? " end date" : "";
-      const ctx = /^(month|year|mm|yyyy)$/.test(own) ? norm(textOf(el.closest("fieldset, [role=group]") || container([el])).slice(0, 60)) + " " + own + idHint : own;
+      const ctx = /^(month|year|mm|yyyy)$/.test(own) ? norm(wrapperLabel(el) + " " + textOf(el.closest("fieldset, [role=group]") || container([el])).slice(0, 60)) + " " + own + idHint : own;
       const key = (R.fields.find(([, re]) => re.test(ctx)) || [])[0];
       if (!key) continue;
       if (key === "start" || key === "end") { dates[key].push(el); continue; }
       const v = entry[key];
-      if (key === "current") { if (el.type === "checkbox") { fillCheck(el, !!entry.current); n++; } continue; }
+      if (key === "current") { if (el.type === "checkbox") { curBox = el; fillCheck(el, !!entry.current); n++; } continue; }
       if (v == null || v === "") continue;
       const ans = { text: String(v), choices: entry[key + "_choices"] || [String(v)] };
       const sub = el.tagName === "SELECT" ? "select" : el.getAttribute("role") === "combobox" || el.getAttribute("aria-haspopup") || el.getAttribute("data-uxi-widget-type") === "selectinput" ? "combo" : "text";
@@ -956,7 +981,17 @@
       if (ok) n++;
     }
     if (await setDate(dates.start, "start", entry.start)) n++;
-    if (!entry.current && await setDate(dates.end, "end", entry.end)) n++;
+    if (!entry.current) {
+      const before = DATE_GAPS.length;
+      if (await setDate(dates.end, "end", entry.end)) n++;
+      // The list stops before a future graduation year (2028, options end at 2027): tick "Still Student?" instead.
+      const T = TK(), d = entry.end || {}, now = new Date(), mn = T && d.month ? T.monthNum(d.month) || 12 : 12;
+      const future = +d.year > now.getFullYear() || (+d.year === now.getFullYear() && mn > now.getMonth() + 1);
+      if (kind === "edu" && curBox && future && DATE_GAPS.slice(before).some((g) => /^End/.test(g)) && fillCheck(curBox, true)) {
+        DATE_GAPS = DATE_GAPS.filter((g, i) => i < before || !/^End/.test(g));
+        DATE_NOTES.push(`Still a student (graduation ${d.year} is not listed)`);
+      }
+    }
     return n;
   }
   async function fillRepeaters(profile, report, done) {
@@ -973,7 +1008,10 @@
           add.click(); await waitQuiet(2000, 400, true);
           bl = blocks(kind); if (i >= bl.length) break;
         }
+        DATE_GAPS = []; DATE_NOTES = [];
         const n = await fillBlock(kind, bl[i], entries[i]);
+        for (const g of DATE_NOTES) done(null, `${kind === "exp" ? "Work experience" : "Education"} ${i + 1} · ${g}`, "checked");
+        for (const g of DATE_GAPS) report.unfilled.push({ q: `${kind === "exp" ? "Work experience" : "Education"} ${i + 1} · ${g}`, why: "pick by hand", required: false, els: [] });
         if (n) { const e = entries[i]; done(null, (kind === "exp" ? "Work experience " : "Education ") + (i + 1), kind === "exp" ? `${e.title || ""} · ${e.company || ""}` : `${e.school || ""}`); }
       }
     }

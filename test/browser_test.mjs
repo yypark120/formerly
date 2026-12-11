@@ -161,6 +161,15 @@ try {
     check(vals.some((v) => /^FILE:.*\.pdf$/i.test(v)), `${ats}: attaches a resume`);
     const panel = await page.evaluate(() => document.getElementById("job-autofill-panel")?.shadowRoot?.textContent || "");
     check(new RegExp(ats, "i").test(panel), `${ats}: recognizes the job site`);
+    if (ats === "ashby") {
+      // Yes/No answers are typeless <button>s: they must be answered, and the form must not submit.
+      check(/Requesting visa sponsorship\?\s*No/.test(panel), "ashby: answers the Yes/No sponsorship question", panel.slice(0, 300));
+      check(/relocate to[^]*?Yes/.test(panel), "ashby: answers the Yes/No relocation question");
+      check(await page.evaluate(() => [...document.querySelectorAll("button[data-option]")].every((x) => x.getAttribute("type") !== "submit")), "ashby: never turns a Yes/No button into a submit");
+      check(/Still a student/.test(panel) && await page.evaluate(() => document.getElementById("_systemfield_education_history-isCurrent").checked), "ashby: ticks Still Student when the graduation year isn't listed");
+      check(!/is not an option/.test(panel), "ashby: no leftover end-year gap once Still Student is ticked");
+      check(page.url() === url, "ashby: the page did not submit or navigate");
+    }
     check(errs.length === 0, `${ats}: no page errors`, errs.join(" | "));
     await page.close();
   }
