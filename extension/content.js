@@ -685,7 +685,7 @@
   // Keep an injected node on the page: React/Remix hydration on some ATS pages removes foreign nodes under <html>.
   const keepAttached = (node, alive) => {
     let t = null;
-    const mo = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; if (!alive()) return mo.disconnect(); if (!node.isConnected) document.documentElement.appendChild(node); }, 50); });
+    const mo = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; if (!(() => { try { return !!chrome.runtime.id; } catch (e) { return false; } })()) { node.remove(); return mo.disconnect(); } if (!alive()) return mo.disconnect(); if (!node.isConnected) document.documentElement.appendChild(node); }, 50); });
     mo.observe(document.documentElement, { childList: true, subtree: true });
     return mo;
   };

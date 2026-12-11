@@ -108,3 +108,10 @@ chrome.commands.onCommand.addListener(async (cmd) => {
   if (cmd === "fill") fillTab(tab.id, "auto").catch(() => {});
   if (cmd === "next") { await injectAll(tab.id); chrome.tabs.sendMessage(tab.id, { type: "next" }).catch(() => {}); }
 });
+
+// After an install, update or reload, scripts already running in open tabs are cut off from the
+// extension, so their buttons stop working. Put a fresh stub into every open tab the manifest covers.
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({ url: ["https://*/*"] });
+  for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ["stub.js"] }).catch(() => {});
+});

@@ -9,6 +9,11 @@
   const JOBISH = /career|job|apply|applicat|position|opening|recruit|talent|hiring|vacanc|internship/i;
   if (!KNOWN && !JOBISH.test(location.href + " " + document.title)) return;
   window.__jobAutofillStub = true;
+  // False once the extension is reloaded or updated: this copy of the script can no longer reach it.
+  const extAlive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
+  // UI left by a previous copy of the extension (before an update) can't work any more. Hide and rename it too,
+  // because the old copy's watcher may re-append it.
+  if (!window.__jobAutofill) for (const id of ["job-autofill-pill", "job-autofill-panel", "job-autofill-launcher"]) { const n = document.getElementById(id); if (n) { n.id = id + "-stale"; n.style.setProperty("display", "none", "important"); n.remove(); } }
   const VERSION = chrome.runtime.getManifest().version;
   const isTop = window === top;
   const fields = () => document.querySelectorAll("input:not([type=hidden]):not([type=search]):not([type=submit]):not([type=button]), select, textarea");
@@ -62,7 +67,7 @@
   // Keep an injected node on the page: React/Remix hydration on some ATS pages removes foreign nodes under <html>.
   const keepAttached = (node, alive) => {
     let t = null;
-    const mo = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; if (!alive()) return mo.disconnect(); if (!node.isConnected) document.documentElement.appendChild(node); }, 50); });
+    const mo = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; if (!extAlive()) { node.remove(); return mo.disconnect(); } if (!alive()) return mo.disconnect(); if (!node.isConnected) document.documentElement.appendChild(node); }, 50); });
     mo.observe(document.documentElement, { childList: true, subtree: true });
     return mo;
   };
@@ -101,7 +106,9 @@
     sh.querySelector(".x").onclick = () => { dismissed = true; pill.remove(); pill = null; };
     const node = pill; keepAttached(node, () => pill === node && !document.getElementById("job-autofill-panel"));
     sh.querySelector(".go").onclick = async () => {
-      const go = sh.querySelector(".go"); go.querySelector(".t").textContent = "Filling…"; go.disabled = true;
+      const go = sh.querySelector(".go");
+      if (!extAlive()) { go.querySelector(".t").textContent = "Extension updated. Reload the page."; return; }
+      go.querySelector(".t").textContent = "Filling…"; go.disabled = true;
       try { await (await engine()).run({ variant: "auto" }); } catch (err) { go.querySelector(".t").textContent = "Fill failed. Click the toolbar icon."; console.warn("[job-autofill]", err); return; }
       if (pill) { pill.remove(); pill = null; }
     };
