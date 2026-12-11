@@ -13,14 +13,14 @@ const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
 // A made-up applications log. Every company here is fictional.
 const APPS = [
   ["Northwind Analytics", "Data Analyst Intern", "submitted", 1, "Data analytics"],
-  ["Larkspur Labs", "Product Management Intern", "submitted", 2, "Product management"],
+  ["Larkspur Labs", "Product Management Intern", "interview", 2, "Product management"],
   ["Meadowlark Health", "Business Analyst Intern", "started", 3, "Data analytics"],
-  ["Quillfeather Bank", "Risk Analytics Intern", "submitted", 5, "Data analytics"],
-  ["Cinderpeak Games", "Associate Product Manager Intern", "attempted", 6, "Product management"],
-  ["Bramblewood Consulting", "Strategy Consulting Intern", "submitted", 8, "Data analytics"],
+  ["Quillfeather Bank", "Risk Analytics Intern", "oa", 5, "Data analytics"],
+  ["Cinderpeak Games", "Associate Product Manager Intern", "submitted", 6, "Product management"],
+  ["Bramblewood Consulting", "Strategy Consulting Intern", "rejected", 8, "Data analytics"],
 ].map(([company, title, status, ago, variant], i) => ({
   id: "demo-" + i, key: "demo-" + i, company, companyKey: company.toLowerCase(), title, status, variant,
-  url: "https://jobs.example.com/" + i, started: day(ago), submitted: status === "submitted" ? day(ago) : undefined,
+  url: "https://jobs.example.com/" + i, started: day(ago), submitted: ["started", "attempted"].includes(status) ? undefined : day(ago),
   answers: [{ q: "Are you legally authorized to work in the United States?", a: "Yes" }, { q: "Will you require sponsorship?", a: "No" }],
 }));
 const LEARNED = [

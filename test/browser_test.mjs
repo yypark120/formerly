@@ -1,6 +1,9 @@
 // End-to-end checks in headless Chromium with the extension loaded: setup on install, the Fill form button,
 // the panel, resume attach, the applications log and the extension pages. Run: npm run test:browser
-import { launch, seed, demoState, storage, FORM_URL } from "./lib.mjs";
+import { launch, seed, demoState, storage, FORM_URL, ROOT } from "./lib.mjs";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 let failed = 0;
 const check = (ok, name, detail = "") => { console.log(`${ok ? "pass" : "FAIL"}  ${name}${ok || !detail ? "" : "  (" + detail + ")"}`); if (!ok) failed++; };
@@ -90,8 +93,79 @@ try {
   check(errs.length === 0, "no errors on the extension page", errs.join(" | "));
   await page.goto(b.extUrl("popup.html")); await wait(500);
   check(errs.length === 0, "no errors in the toolbar menu", errs.join(" | "));
+
+  // 7. Stages and results by resume.
+  await page.goto(b.extUrl("apps.html")); await wait(600);
+  check(await page.locator("#stats").isHidden(), "results table stays hidden until something is heard back");
+  await page.locator("#appList .item").first().click();
+  await page.selectOption("#dStatus", "interview"); await wait(300);
+  const st = ((await storage(b.sw, "apps")).apps || [])[0];
+  check(st && st.status === "interview", "an application can be moved to Interview", st && st.status);
+  check(await page.locator("#stats").isVisible(), "results table appears once an application moves forward");
+  const statsText = await page.textContent("#statsBody");
+  // Two sent (the submitted one and the one just moved to Interview), one moved forward.
+  check(/Data analytics\s*2\s*1\s*1\s*0\s*50%/.test(statsText), "results table counts by resume", statsText);
+  check(/1 interview/.test(await page.textContent("#count")), "count line includes interviews");
+  await page.keyboard.press("Escape");
+
+  // 8. Back up everything, wipe, restore.
+  const nApps = ((await storage(b.sw, "apps")).apps || []).length;
+  await page.click('nav [data-tab="settings"]');
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#backup")]);
+  const backupPath = join(mkdtempSync(join(tmpdir(), "formerly-backup-")), "backup.json");
+  await dl.saveAs(backupPath);
+  const backup = JSON.parse(readFileSync(backupPath, "utf8"));
+  check(backup.formerly_backup === 1 && backup.data.apps.length === nApps && backup.data.profileOverride && Object.keys(backup.data.resumeFiles || {}).length === 2, "backup holds the profile, resumes and log");
+  await b.sw.evaluate(() => chrome.storage.local.clear());
+  page.once("dialog", (d) => d.accept());
+  await page.setInputFiles("#restoreFile", backupPath);
+  await page.waitForLoadState("load"); await wait(800);
+  const after = await storage(b.sw, ["apps", "profileOverride", "resumeLib"]);
+  check((after.apps || []).length === nApps && after.apps.some((a) => a.status === "interview") && after.profileOverride && (after.resumeLib || []).length === 2, "restore brings everything back");
+  check(errs.length === 0, "no errors during stages, backup and restore", errs.join(" | "));
 } finally {
   await b.close();
+}
+
+// 9. The shipped manifest: all-sites access is optional, so nothing runs on other sites until it's granted.
+const manifest = JSON.parse(readFileSync(join(ROOT, "extension/manifest.json"), "utf8"));
+check(!manifest.host_permissions.includes("https://*/*") && (manifest.optional_host_permissions || []).includes("https://*/*"), "all-sites access is optional in the manifest");
+check(manifest.content_scripts.every((c) => !c.matches.includes("https://*/*")), "no content script asks for all sites");
+const b2 = await launch({ allSites: false });
+try {
+  await seed(b2.sw, demoState());
+  let page = await b2.context.newPage();
+  await page.goto(FORM_URL); await wait(2500);
+  check(await page.locator("#job-autofill-pill").count() === 0, "no button on other sites before access is granted");
+  const state = await b2.sw.evaluate(() => chrome.scripting.getRegisteredContentScripts());
+  check(state.length === 0, "no career-site script registered before access is granted");
+  await page.close();
+
+  // 10. Real application forms from the major job sites (captured markup, scripts removed).
+  const urls = JSON.parse(readFileSync(join(ROOT, "test/fixtures/ats/urls.json"), "utf8"));
+  for (const [ats, { url }] of Object.entries(urls)) {
+    const body = readFileSync(join(ROOT, `test/fixtures/ats/${ats}.html`), "utf8");
+    await b2.context.route(url, (r) => r.fulfill({ contentType: "text/html", body }));
+    page = await b2.context.newPage();
+    const errs = errorsOf(page);
+    await page.goto(url);
+    const pill = await attached(page, "#job-autofill-pill");
+    check(pill, `${ats}: Fill form button appears`);
+    if (!pill) { await page.close(); continue; }
+    await page.locator("#job-autofill-pill .go").click();
+    check(await attached(page, "#job-autofill-panel"), `${ats}: panel opens`);
+    await wait(1200);
+    const vals = await page.evaluate(() => [...document.querySelectorAll("input, textarea")].map((e) => (e.type === "file" ? (e.files[0] ? "FILE:" + e.files[0].name : "") : e.value)));
+    check(vals.some((v) => /Alex/.test(v)), `${ats}: fills the name`);
+    check(vals.includes("alex@example.com"), `${ats}: fills the email`);
+    check(vals.some((v) => /^FILE:.*\.pdf$/i.test(v)), `${ats}: attaches a resume`);
+    const panel = await page.evaluate(() => document.getElementById("job-autofill-panel")?.shadowRoot?.textContent || "");
+    check(new RegExp(ats, "i").test(panel), `${ats}: recognizes the job site`);
+    check(errs.length === 0, `${ats}: no page errors`, errs.join(" | "));
+    await page.close();
+  }
+} finally {
+  await b2.close();
 }
 console.log(failed ? `\n${failed} failed` : "\nall browser checks pass");
 process.exit(failed ? 1 : 0);

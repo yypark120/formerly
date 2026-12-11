@@ -52,8 +52,12 @@ const why = (r) => /manual/.test(r || "") ? "you picked it" : /posting/.test(r |
   const { showPill } = await chrome.storage.local.get({ showPill: true });
   $("pill").checked = showPill;
   $("pill").onchange = () => chrome.storage.local.set({ showPill: $("pill").checked });
-  $("pillAll").checked = (await chrome.storage.local.get({ pillEverywhere: true })).pillEverywhere;
-  $("pillAll").onchange = () => chrome.storage.local.set({ pillEverywhere: $("pillAll").checked });
+  $("pillAll").checked = (await chrome.runtime.sendMessage({ type: "everywhere-state" }).catch(() => ({}))).on || false;
+  $("pillAll").onchange = async () => {
+    // Needs access to all sites: Chrome asks. The background script saves the setting once it's granted.
+    if ($("pillAll").checked) $("pillAll").checked = await chrome.permissions.request({ origins: ["https://*/*"] }).catch(() => false);
+    else chrome.runtime.sendMessage({ type: "everywhere-off" }).catch(() => {});
+  };
 
   $("go").onclick = async () => {
     if (!tab || tab.id == null) { $("out").hidden = false; $("out").textContent = "No form found in this tab."; return; }

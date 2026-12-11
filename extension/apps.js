@@ -5,7 +5,10 @@ const h = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&
 const store = { get: (d) => chrome.storage.local.get(d), set: (o) => chrome.storage.local.set(o) };
 const T = window.__jaTrack;
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
-const STATUS = { submitted: "Submitted", attempted: "Submit clicked", started: "Started" };
+// Application stages, in order. The extension sets the first three; the user sets the rest when they hear back.
+const STATUS = { started: "Started", attempted: "Submit clicked", submitted: "Submitted", oa: "Assessment", interview: "Interview", offer: "Offer", rejected: "Rejected", withdrawn: "Withdrawn" };
+const SENT = new Set(["submitted", "oa", "interview", "offer", "rejected", "withdrawn"]);
+const statusOptions = () => Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
 let saidTimer = null;
 const said = (t) => { $("#saved").textContent = t; clearTimeout(saidTimer); saidTimer = setTimeout(() => ($("#saved").textContent = ""), 2500); };
 
@@ -32,10 +35,31 @@ function renderApps() {
   const q = $("#q").value.trim().toLowerCase(), st = $("#status").value;
   const rows = APPS.filter((a) => (!st || a.status === st) && (!q || `${a.company} ${a.title}`.toLowerCase().includes(q)));
   $("#appsEmpty").hidden = APPS.length > 0; $("#appList").hidden = !rows.length;
-  const sub = APPS.filter((a) => a.status === "submitted").length;
-  $("#count").textContent = APPS.length ? `${APPS.length} application${APPS.length > 1 ? "s" : ""} · ${sub} submitted` : "";
+  const sub = APPS.filter((a) => SENT.has(a.status)).length, iv = APPS.filter((a) => a.status === "interview" || a.status === "offer").length;
+  $("#count").textContent = APPS.length ? `${APPS.length} application${APPS.length > 1 ? "s" : ""} · ${sub} submitted${iv ? ` · ${iv} interview${iv > 1 ? "s" : ""}` : ""}` : "";
+  renderStats();
   $("#appList").innerHTML = rows.map((a) => `<button class="item" data-id="${h(a.id)}"><span class="t">${h(a.title || "Untitled role")}</span><span class="r"><span class="st ${h(a.status)}">${h(STATUS[a.status] || a.status)}</span><br>${h(fmtDate(a.submitted || a.started))}</span><span class="m">${h(a.company || "")}${a.variant ? " · " + h(varName(a.variant)) : ""}${a.ats && a.ats !== "generic" ? " · " + h(a.ats) : ""}${a.imported ? " · imported" : ""}</span></button>`).join("");
 }
+// Results by resume: how often each resume moved forward. Counted only from applications that were sent.
+function renderStats() {
+  const by = {};
+  for (const a of APPS) {
+    if (!SENT.has(a.status)) continue;
+    const r = (by[a.variant || ""] ||= { sent: 0, fwd: 0, iv: 0, offer: 0 });
+    r.sent++;
+    if (["oa", "interview", "offer"].includes(a.status)) r.fwd++;
+    if (a.status === "interview" || a.status === "offer") r.iv++;
+    if (a.status === "offer") r.offer++;
+  }
+  const rows = Object.entries(by).sort((x, y) => y[1].sent - x[1].sent);
+  const heard = APPS.some((a) => ["oa", "interview", "offer", "rejected"].includes(a.status));
+  $("#stats").hidden = !rows.length || !heard;
+  if ($("#stats").hidden) return;
+  const pct = (n, d) => (d ? Math.round((100 * n) / d) + "%" : "–");
+  $("#statsBody").innerHTML = rows.map(([v, r]) => `<tr><td>${h(v ? varName(v) : "No resume recorded")}</td><td>${r.sent}</td><td>${r.fwd}</td><td>${r.iv}</td><td>${r.offer}</td><td>${pct(r.fwd, r.sent)}</td></tr>`).join("");
+}
+$("#status").innerHTML = `<option value="">All</option>${statusOptions()}`;
+$("#dStatus").innerHTML = statusOptions();
 $("#q").oninput = renderApps; $("#status").onchange = renderApps;
 $("#appList").onclick = (e) => { const b = e.target.closest(".item"); if (b) openApp(b.dataset.id); };
 let current = null;
@@ -53,7 +77,13 @@ function openApp(id) {
 const closeDrawer = () => { $("#drawer").hidden = $("#scrim").hidden = true; current = null; };
 $("#dClose").onclick = closeDrawer; $("#scrim").onclick = closeDrawer;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#drawer").hidden) closeDrawer(); });
-$("#dStatus").onchange = async () => { if (!current) return; current.status = $("#dStatus").value; if (current.status === "submitted" && !current.submitted) current.submitted = new Date().toISOString(); await store.set({ apps: APPS }); renderApps(); };
+$("#dStatus").onchange = async () => {
+  if (!current) return;
+  current.status = $("#dStatus").value; current.updated = new Date().toISOString();
+  if (SENT.has(current.status) && !current.submitted) current.submitted = current.updated;
+  await store.set({ apps: APPS }); renderApps();
+  $("#dMeta").textContent = [current.company, STATUS[current.status], current.submitted ? "submitted " + fmtDate(current.submitted) : "started " + fmtDate(current.started), current.variant && "resume: " + varName(current.variant)].filter(Boolean).join(" · ");
+};
 $("#dDelete").onclick = async () => { if (!current || !confirm(`Delete ${current.title} at ${current.company}?`)) return; APPS = APPS.filter((a) => a !== current); await store.set({ apps: APPS }); closeDrawer(); renderApps(); };
 
 function download(name, text, type) { const u = URL.createObjectURL(new Blob([text], { type })); const a = document.createElement("a"); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
@@ -287,13 +317,47 @@ const DEF = { showPill: true, pillEverywhere: true, autoSteps: true, pageTrigger
 
 async function loadSettings() {
   const s = await store.get(DEF);
-  for (const k of ["showPill", "pillEverywhere", "autoSteps", "pageTrigger"]) $("#" + k).checked = s[k];
+  for (const k of ["showPill", "autoSteps", "pageTrigger"]) $("#" + k).checked = s[k];
+  $("#pillEverywhere").checked = (await chrome.runtime.sendMessage({ type: "everywhere-state" }).catch(() => ({}))).on || false;
   $("#coverTemplate").value = s.coverTemplate;
 }
-for (const k of ["showPill", "pillEverywhere", "autoSteps", "pageTrigger"]) $("#" + k).onchange = (e) => { store.set({ [k]: e.target.checked }); said("Saved."); };
+// Company career sites need access to all sites, an optional permission Chrome asks the user for here.
+$("#pillEverywhere").onchange = async (e) => {
+  if (e.target.checked) {
+    const ok = await chrome.permissions.request({ origins: ["https://*/*"] }).catch(() => false);
+    e.target.checked = ok;
+    if (ok) { await store.set({ pillEverywhere: true }); said("Saved."); }
+  } else { await chrome.runtime.sendMessage({ type: "everywhere-off" }).catch(() => {}); said("Saved."); }
+};
+for (const k of ["showPill", "autoSteps", "pageTrigger"]) $("#" + k).onchange = (e) => { store.set({ [k]: e.target.checked }); said("Saved."); };
 let tplTimer = null;
 $("#coverTemplate").oninput = () => { clearTimeout(tplTimer); tplTimer = setTimeout(() => { store.set({ coverTemplate: $("#coverTemplate").value }); said("Saved."); }, 500); };
 $("#rerunSetup").onclick = () => openSetup();
+
+// ---------- backup and restore ----------
+// One JSON file with everything in extension storage: profile, uploaded resumes, applications, saved
+// answers and settings. Restoring replaces what's here.
+$("#backup").onclick = async () => {
+  const data = await chrome.storage.local.get(null);
+  const file = { formerly_backup: 1, version: chrome.runtime.getManifest().version, exported: new Date().toISOString(), data };
+  download(`Formerly backup ${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(file), "application/json");
+  said("Backup downloaded.");
+};
+async function restore(input) {
+  const f = input.files && input.files[0]; input.value = "";
+  if (!f) return;
+  let file;
+  try { file = JSON.parse(await f.text()); } catch (e) { alert("That file isn't a Formerly backup."); return; }
+  if (!file || file.formerly_backup !== 1 || !file.data || typeof file.data !== "object") { alert("That file isn't a Formerly backup."); return; }
+  const n = (file.data.apps || []).length;
+  if (!confirm(`Replace everything in Formerly with this backup from ${fmtDate(file.exported)}? It has ${n} application${n === 1 ? "" : "s"}. What's here now will be lost.`)) return;
+  delete file.data.ai;
+  await chrome.storage.local.clear();
+  await chrome.storage.local.set({ ...file.data, setupDone: true });
+  location.hash = "#apps"; location.reload();
+}
+$("#restoreFile").onchange = (e) => restore(e.target);
+$("#sRestoreFile").onchange = (e) => restore(e.target);
 $("#wipe").onclick = async () => { if (!confirm("Delete every application and saved answer? Settings stay.")) return; await store.set({ apps: [], learned: [] }); APPS = []; LEARNED = []; renderApps(); renderAnswers(); said("Deleted."); };
 
 // ---------- setup ----------

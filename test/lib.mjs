@@ -3,7 +3,7 @@
 // they seed storage with the made-up profile from profile.example.json.
 import { chromium } from "playwright";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,16 +12,23 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const FORM_URL = "https://jobs.northwind-analytics.example/careers/data-analyst-intern/apply";
 const FIXTURE = readFileSync(join(ROOT, "test/fixtures/apply.html"), "utf8");
 
-// Copy tracked and untracked-but-not-ignored files from extension/.
-export function cleanCopy() {
+// Copy tracked and untracked-but-not-ignored files from extension/. With allSites, the copy's manifest
+// grants access to all HTTPS sites up front, standing in for the user granting the optional permission
+// (a headless browser can't click Chrome's permission prompt).
+export function cleanCopy({ allSites = false } = {}) {
   const out = mkdtempSync(join(tmpdir(), "formerly-"));
   const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "extension"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
   for (const f of files) { const to = join(out, f.slice("extension/".length)); mkdirSync(dirname(to), { recursive: true }); cpSync(join(ROOT, f), to); }
+  if (allSites) {
+    const mp = join(out, "manifest.json"), m = JSON.parse(readFileSync(mp, "utf8"));
+    m.host_permissions = [...m.host_permissions, ...(m.optional_host_permissions || [])];
+    writeFileSync(mp, JSON.stringify(m));
+  }
   return out;
 }
 
-export async function launch({ headless = true, viewport = { width: 1280, height: 800 }, colorScheme = "light" } = {}) {
-  const ext = cleanCopy();
+export async function launch({ headless = true, viewport = { width: 1280, height: 800 }, colorScheme = "light", allSites = true } = {}) {
+  const ext = cleanCopy({ allSites });
   const userData = mkdtempSync(join(tmpdir(), "formerly-profile-"));
   const context = await chromium.launchPersistentContext(userData, {
     channel: "chromium", headless, viewport, colorScheme, deviceScaleFactor: 2,

@@ -139,7 +139,15 @@ npm test                          # question rules, routing and roles.json
 npm run test:browser              # loads the extension in headless Chromium and fills a mock application
 ```
 
-The browser test copies `extension/` without git-ignored files, so a local `profile.json` is never loaded, and uses the made-up profile from `profile.example.json`. It checks that setup opens on install, that nothing fills before setup, that one click fills the mock form and attaches a resume, that the panel lists the unanswered question, that submitting logs the application, that a second visit warns about it, and that the extension pages load without errors. GitHub runs all of these on every push and pull request.
+The browser test copies `extension/` without git-ignored files, so a local `profile.json` is never loaded, and uses the made-up profile from `profile.example.json`. A headless browser can't click Chrome's permission prompt, so most checks run on a copy whose manifest grants the optional all-sites access up front; one pass uses the manifest as shipped. It checks:
+
+- setup opens on install, nothing fills before setup, and one click fills the mock form, attaches a resume and lists the unanswered question
+- submitting logs the application, a second visit warns about it, and the extension pages load without errors
+- stages, the results-by-resume table, and backup and restore
+- with the shipped manifest, nothing runs on other sites until access is granted
+- real application forms from Greenhouse, Lever and Ashby (`test/fixtures/ats/`, rendered markup captured with scripts removed) are recognized and filled
+
+GitHub runs all of these on every push and pull request.
 
 If you change how the panel or the extension pages look, run `npm run screenshots` to regenerate the README and store images.
 

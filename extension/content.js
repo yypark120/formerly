@@ -1182,8 +1182,8 @@
     DRAFTS.clear();
     PANEL.remember = new Map(report.unfilled.map((u, i) => [i, true]));
     PANEL.showDupes = (list) => {
-      const box = $(".dup"); const same = list.find((d) => d.sameJob && d.status === "submitted");
-      const others = list.filter((d) => !d.sameJob && d.status === "submitted");
+      const box = $(".dup"); const sent = (d) => /^(submitted|oa|interview|offer|rejected|withdrawn)$/.test(d.status); const same = list.find((d) => d.sameJob && sent(d));
+      const others = list.filter((d) => !d.sameJob && sent(d));
       if (!same && !others.length) { box.hidden = true; return; }
       const fmt = (d) => new Date(d.date).toLocaleDateString(undefined, { month: "short", day: "numeric" });
       box.innerHTML = same ? `<b>Already applied</b> to this job on ${h(fmt(same))}.` : `<b>Applied before at ${h(others[0].company)}:</b> ${others.slice(0, 2).map((d) => `${h(d.title)} (${h(fmt(d))})`).join("; ")}${others.length > 2 ? ` +${others.length - 2} more` : ""}.`;
@@ -1311,7 +1311,8 @@
     else if (document.querySelector("iframe")) { try { det = await chrome.runtime.sendMessage({ type: "launcher-detect" }); } catch (e) {} if (det && det.error) det = null; }
     const why = (r) => /manual/.test(r || "") ? "you" : /posting/.test(r || "") ? "the posting's wording" : /title/.test(r || "") ? "the job title" : "default";
     const atsName = (a) => a === "generic" ? "Form" : a[0].toUpperCase() + a.slice(1);
-    const { showPill, pillEverywhere } = await chrome.storage.local.get({ showPill: true, pillEverywhere: true }).catch(() => ({ showPill: true, pillEverywhere: true }));
+    const { showPill } = await chrome.storage.local.get({ showPill: true }).catch(() => ({ showPill: true }));
+    const pillEverywhere = ((await chrome.runtime.sendMessage({ type: "everywhere-state" }).catch(() => null)) || {}).on || false;
     let prog = "";
     if (PANEL) {
       const r = PANEL.report, left = r.unfilled.filter((u) => !isFilled(u)), total = r.filled.length + r.unfilled.length, done = total - left.length;
@@ -1337,7 +1338,11 @@
     sh.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => { THEME = b.dataset.t; try { chrome.storage.local.set({ theme: THEME }); } catch (e) {} applyTheme(); }));
     $(".x").onclick = closeLauncher;
     $(".pill-t").onchange = (e) => { try { chrome.storage.local.set({ showPill: e.target.checked }); } catch (er) {} };
-    $(".pill-e").onchange = (e) => { try { chrome.storage.local.set({ pillEverywhere: e.target.checked }); } catch (er) {} };
+    // Turning this on needs Chrome's permission for all sites, which a page can't ask for: open Settings.
+    $(".pill-e").onchange = (e) => {
+      if (e.target.checked) { e.target.checked = false; chrome.runtime.sendMessage({ type: "open-apps", hash: "#settings" }).catch(() => {}); closeLauncher(); }
+      else chrome.runtime.sendMessage({ type: "everywhere-off" }).catch(() => {});
+    };
     sh.querySelectorAll(".la").forEach((b) => (b.onclick = () => { chrome.runtime.sendMessage({ type: "open-apps", hash: b.dataset.h }).catch(() => {}); closeLauncher(); }));
     $(".pv").onclick = () => { const v = $(".v").value === "auto" ? (det && det.variant) || profile.resume.default : $(".v").value; chrome.runtime.sendMessage({ type: "open-resume", variant: v }).catch(() => {}); };
     $(".go").onclick = async () => {

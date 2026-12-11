@@ -49,6 +49,8 @@ If you know Git, you can clone the repository instead and load its `extension/` 
 - **Resumes.** Add one resume or several in the **Profile** tab. For each posting, the extension compares the job title and posting text with each resume's text and with the role families it belongs to, and attaches the closest match. "Use for" keywords that appear in a job title win outright, and a **Default resume** covers postings that match nothing. You can switch resumes in the panel at any time.
 - **Saved answers.** When you type an answer to a question the extension didn't know, leave **Remember this answer** checked and it fills the same question next time. Answers that name a company are reused only for that company. Edit or delete them in **Saved answers**.
 - **Applications log.** Each form you fill is logged with the company, job title, link, date and the resume attached. When you submit, the log keeps the answers you sent and marks the application submitted once the confirmation page appears. Before you fill a job you've already applied to, or another job at the same company, the panel says so. Export the log as CSV or JSON, or import past applications so duplicate checks include them.
+- **Stages and results.** When you hear back, set an application to Assessment, Interview, Offer, Rejected or Withdrawn. **Results by resume** then shows, for each resume, how many applications you sent, how many moved forward and how many reached an interview or offer, so you can see which version works best.
+- **Backup.** **Back up everything** in Settings saves your profile, resumes, applications, saved answers and settings to one file. **Restore a backup** loads it on another computer or browser, or after reinstalling. The setup screen offers the same restore.
 - **Cover letters.** Write a template once in Settings with placeholders such as `{company}` and `{title}`. On a cover-letter field, **Use template** inserts it, or attaches it as a PDF named after you and the company when the field is a file upload.
 
 ## Privacy
@@ -57,8 +59,9 @@ If you know Git, you can clone the repository instead and load its `extension/` 
 - The extension makes no network requests. Nothing you enter leaves your computer.
 - Until you set up a profile, the extension fills nothing: it opens setup instead.
 - Web pages can't read the extension's files, and a page's scripts can't start a fill or read your answers. The exception is **Allow scripts on the page to start a fill** in Settings, for browser-automation tools. It's off by default.
-- Chrome lists the extension as able to read and change data on all HTTPS sites. That access lets the button appear on company career pages. Turn off **Also on company career sites** in Settings to limit it to the job sites listed above.
-- Export your applications before uninstalling: removing the extension deletes its storage.
+- When you install it, the extension can only run on the job sites listed above. The toolbar button and **⌥⇧F** work on any other page you use them on, through Chrome's per-click access.
+- To have the button appear by itself on company career pages too, turn on **Also on company career sites** in Settings. Chrome then asks you to allow access to all sites. Turning the setting off gives that access back.
+- Back up before uninstalling: removing the extension deletes its storage.
 
 The full policy is in [PRIVACY.md](PRIVACY.md).
 
@@ -94,7 +97,8 @@ PRIVACY.md              privacy policy (also used by the store listing)
 test/
   rules_test.mjs        offline checks for question rules and routing
   validate_roles.mjs    checks roles.json
-  browser_test.mjs      loads the extension in headless Chromium and fills a mock application
+  browser_test.mjs      loads the extension in headless Chromium and fills a mock application and saved job-site forms
+  fixtures/             the mock application and forms captured from Greenhouse, Lever and Ashby
   screenshots.mjs       regenerates docs/screenshots/ and store/ with a made-up profile
   build_harness.py      builds a stand-alone engine for testing on a page
 ```

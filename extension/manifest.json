@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Formerly",
-  "version": "3.0.2",
+  "version": "3.1.0",
   "description": "Fills job applications from your own profile, attaches the right resume and tracks what you applied to. Never clicks submit.",
   "permissions": [
     "activeTab",
@@ -31,8 +31,7 @@
     "*://*.paylocity.com/*",
     "*://*.dayforcehcm.com/*",
     "*://*.eightfold.ai/*",
-    "*://*.joinhandshake.com/*",
-    "https://*/*"
+    "*://*.joinhandshake.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -68,40 +67,6 @@
       ],
       "all_frames": true,
       "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "https://*/*"
-      ],
-      "exclude_matches": [
-        "*://*.greenhouse.io/*",
-        "*://*.lever.co/*",
-        "*://*.ashbyhq.com/*",
-        "*://*.rippling.com/*",
-        "*://*.myworkdayjobs.com/*",
-        "*://*.myworkdaysite.com/*",
-        "*://*.workday.com/*",
-        "*://*.icims.com/*",
-        "*://*.successfactors.com/*",
-        "*://*.successfactors.eu/*",
-        "*://*.taleo.net/*",
-        "*://*.oraclecloud.com/*",
-        "*://*.smartrecruiters.com/*",
-        "*://*.jobvite.com/*",
-        "*://*.workable.com/*",
-        "*://*.bamboohr.com/*",
-        "*://*.breezy.hr/*",
-        "*://*.applytojob.com/*",
-        "*://*.paylocity.com/*",
-        "*://*.dayforcehcm.com/*",
-        "*://*.eightfold.ai/*",
-        "*://*.joinhandshake.com/*"
-      ],
-      "js": [
-        "stub.js"
-      ],
-      "all_frames": false,
-      "run_at": "document_idle"
     }
   ],
   "action": {
@@ -135,5 +100,8 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "options_page": "apps.html"
+  "options_page": "apps.html",
+  "optional_host_permissions": [
+    "https://*/*"
+  ]
 }

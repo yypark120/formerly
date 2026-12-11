@@ -114,6 +114,8 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     case "learned-get": return reply(get("learned").then((l) => l || []));
     case "learned-save": return reply(learnSave(msg.items));
     case "session-check": return reply(sessionCheck(sender.tab && sender.tab.id, msg.host));
+    case "everywhere-state": return reply(Promise.all([hasAllSites(), chrome.storage.local.get({ pillEverywhere: true })]).then(([g, s]) => ({ on: g && s.pillEverywhere, granted: g })));
+    case "everywhere-off": return reply(chrome.storage.local.set({ pillEverywhere: false }).then(() => chrome.permissions.remove({ origins: ALL_SITES })).then(() => ({ ok: true }), () => ({ ok: true })));
     case "open-apps": chrome.tabs.create({ url: chrome.runtime.getURL("apps.html") + (msg.hash || "") }); return false;
   }
   return false;
@@ -150,6 +152,27 @@ chrome.commands.onCommand.addListener(async (cmd) => {
   if (cmd === "next") { await injectAll(tab.id); chrome.tabs.sendMessage(tab.id, { type: "next" }).catch(() => {}); }
 });
 
+// "Also on company career sites": the button on any HTTPS page with a form. That needs access to all
+// sites, which is an optional permission the user grants from Settings or the toolbar menu. While it is
+// granted and the setting is on, stub.js is registered for every HTTPS page outside the listed job sites.
+const ALL_SITES = ["https://*/*"];
+const JOB_SITES = chrome.runtime.getManifest().host_permissions.filter((h) => !ALL_SITES.includes(h));
+const hasAllSites = () => chrome.permissions.contains({ origins: ALL_SITES });
+async function syncEverywhere() {
+  const [{ pillEverywhere }, granted, reg] = await Promise.all([
+    chrome.storage.local.get({ pillEverywhere: true }), hasAllSites(),
+    chrome.scripting.getRegisteredContentScripts({ ids: ["everywhere"] }).catch(() => []),
+  ]);
+  const want = granted && pillEverywhere;
+  if (want && !reg.length) await chrome.scripting.registerContentScripts([{ id: "everywhere", matches: ALL_SITES, excludeMatches: JOB_SITES, js: ["stub.js"], runAt: "document_idle", allFrames: false, persistAcrossSessions: true }]).catch(() => {});
+  if (!want && reg.length) await chrome.scripting.unregisterContentScripts({ ids: ["everywhere"] }).catch(() => {});
+  return want;
+}
+chrome.permissions.onAdded.addListener((p) => { if ((p.origins || []).some((o) => ALL_SITES.includes(o))) chrome.storage.local.set({ pillEverywhere: true }).then(syncEverywhere); });
+chrome.permissions.onRemoved.addListener(() => { syncEverywhere(); });
+chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.pillEverywhere) syncEverywhere(); });
+chrome.runtime.onStartup.addListener(() => { syncEverywhere(); });
+
 // After an install, update or reload, scripts already running in open tabs are cut off from the
 // extension, so their buttons stop working. Put a fresh stub into every open tab the manifest covers.
 chrome.runtime.onInstalled.addListener(async (d) => {
@@ -158,6 +181,7 @@ chrome.runtime.onInstalled.addListener(async (d) => {
   chrome.storage.local.remove("ai").catch(() => {});
   const { setupDone } = await chrome.storage.local.get({ setupDone: false });
   if (d.reason === "install" || (d.reason === "update" && !setupDone)) chrome.tabs.create({ url: chrome.runtime.getURL("apps.html#setup") });
+  await syncEverywhere();
   const tabs = await chrome.tabs.query({ url: ["https://*/*"] });
   for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ["stub.js"] }).catch(() => {});
 });
@@ -169,11 +193,13 @@ chrome.runtime.onInstalled.addListener(async (d) => {
 const get = async (k) => (await chrome.storage.local.get(k))[k];
 const put = (k, v) => chrome.storage.local.set({ [k]: v });
 let lock = Promise.resolve();
+// Statuses after the form was sent. Anything else (started, attempted) is still in progress.
+const SENT = new Set(["submitted", "oa", "interview", "offer", "rejected", "withdrawn"]);
 const withApps = (fn) => (lock = lock.then(async () => { const apps = (await get("apps")) || []; const r = await fn(apps); await put("apps", apps); return r; }, () => {}));
 
 async function appStart(app, tabId) {
   const r = await withApps((apps) => {
-    let a = apps.find((x) => x.key === app.key && x.status !== "submitted");
+    let a = apps.find((x) => x.key === app.key && !SENT.has(x.status));
     if (!a) { a = { id: crypto.randomUUID(), status: "started", started: new Date().toISOString(), ...app }; apps.unshift(a); }
     else Object.assign(a, { title: app.title || a.title, company: app.company || a.company, variant: app.variant || a.variant, updated: new Date().toISOString() });
     return a;
@@ -184,7 +210,7 @@ async function appStart(app, tabId) {
 async function appDupes(app) {
   const apps = (await get("apps")) || [];
   const ck = app.companyKey;
-  const same = apps.filter((a) => a.key !== app.key || a.status === "submitted").filter((a) => (ck && a.companyKey === ck) || a.key === app.key);
+  const same = apps.filter((a) => a.key !== app.key || SENT.has(a.status)).filter((a) => (ck && a.companyKey === ck) || a.key === app.key);
   return same.map((a) => ({ title: a.title, company: a.company, status: a.status, date: a.submitted || a.started, url: a.url, sameJob: a.key === app.key, sim: sim(a.title, app.title) }))
     .sort((x, y) => y.sameJob - x.sameJob || y.sim - x.sim).slice(0, 6);
 }
@@ -195,9 +221,9 @@ function sim(a, b) {
 // The user clicked a submit button. Keep the answers they sent; confirm once a success page shows.
 async function submitAttempt(app, tabId) {
   const a = await withApps((apps) => {
-    let x = apps.find((y) => y.key === app.key && y.status !== "submitted");
+    let x = apps.find((y) => y.key === app.key && !SENT.has(y.status));
     if (!x) { x = { id: crypto.randomUUID(), status: "started", started: new Date().toISOString() }; apps.unshift(x); }
-    Object.assign(x, app, { status: x.status === "submitted" ? "submitted" : "attempted", attempted: new Date().toISOString() });
+    Object.assign(x, app, { status: SENT.has(x.status) ? x.status : "attempted", attempted: new Date().toISOString() });
     return x;
   });
   if (tabId != null) chrome.storage.session.set({ ["pend_" + tabId]: { key: app.key, t: Date.now() } });
@@ -205,8 +231,8 @@ async function submitAttempt(app, tabId) {
 }
 async function markSubmitted(key, how) {
   const a = await withApps((apps) => {
-    const x = apps.find((y) => y.key === key && y.status !== "submitted") || apps.find((y) => y.key === key);
-    if (x && x.status !== "submitted") Object.assign(x, { status: "submitted", submitted: new Date().toISOString(), confirmed_by: how || "success page" });
+    const x = apps.find((y) => y.key === key && !SENT.has(y.status)) || apps.find((y) => y.key === key);
+    if (x && !SENT.has(x.status)) Object.assign(x, { status: "submitted", submitted: new Date().toISOString(), confirmed_by: how || "success page" });
     return x;
   });
   return a || { error: "not found" };

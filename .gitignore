@@ -16,3 +16,4 @@ test/harness.js
 # Dev tooling
 node_modules/
 test/out/
+store/dist/

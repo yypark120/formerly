@@ -21,6 +21,8 @@ Set it up once from your resume. On an application page, click Fill form (or pre
 • Remembers your answers to new questions and fills them next time
 • Fills multi-page applications step by step, including repeating "Add experience" sections
 • Inserts a cover letter from your own template
+• Tracks each application through assessment, interview and offer, and shows which resume gets the most responses
+• Backs up everything to one file, so you can move to another computer
 
 Works on Greenhouse, Lever, Ashby, Workday, iCIMS, SuccessFactors, Taleo, Oracle, SmartRecruiters, Workable, Jobvite, BambooHR, Breezy, JazzHR, Eightfold, Paylocity, Dayforce, Rippling, Handshake, and most plain application forms on company career sites.
 
@@ -56,7 +58,7 @@ Formerly fills job application forms from a profile the user enters, and keeps a
 | unlimitedStorage | Resume PDFs and a long applications log can exceed the default storage quota. |
 | activeTab | Lets the toolbar button fill the form on the current tab when the user clicks it. |
 | scripting | Injects the form-filling script into the current tab when the user clicks the toolbar button or presses the keyboard shortcut. |
-| Host permissions | Job applications are hosted on many application systems and on companies' own career sites, so the Fill form button has to be able to appear on any HTTPS page with a form. The script stays idle until the user clicks Fill form. Users can restrict it to the listed job sites in Settings. |
+| Host permissions | The listed job application systems (Greenhouse, Lever, Workday and others), where the Fill form button appears on application pages. Access to all HTTPS sites is an optional permission, requested only when the user turns on "Also on company career sites" in Settings, because many companies host applications on their own career sites. The script stays idle until the user clicks Fill form. |
 
 **Remote code:** No, I am not using remote code. (All code ships in the package; pdf.js is bundled.)
 

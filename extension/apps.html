@@ -25,7 +25,7 @@
   <section id="apps" role="tabpanel" class="panel">
     <div class="bar">
       <input id="q" type="search" placeholder="Search company or role" aria-label="Search applications">
-      <select id="status" aria-label="Filter by status"><option value="">All</option><option value="submitted">Submitted</option><option value="attempted">Submit clicked</option><option value="started">Started</option></select>
+      <select id="status" aria-label="Filter by status"></select>
       <span class="sp"></span>
       <button class="btn" id="exportCsv">Export CSV</button>
       <button class="btn" id="exportJson">Export JSON</button>
@@ -33,6 +33,11 @@
     </div>
     <p class="hint" id="count"></p>
     <div class="card list" id="appList"></div>
+    <div class="card stats" id="stats" hidden>
+      <h2>Results by resume</h2>
+      <p class="hint">Set each application's status when you hear back. These numbers are only as current as those updates.</p>
+      <table><thead><tr><th>Resume</th><th>Sent</th><th>Moved forward</th><th>Interviews</th><th>Offers</th><th>Rate</th></tr></thead><tbody id="statsBody"></tbody></table>
+    </div>
     <div class="empty card" id="appsEmpty" hidden>
       <b>No applications yet.</b>
       <p>Each form you fill shows up here. When you submit it, the extension keeps the answers you sent and the resume you attached, and warns you before you apply to the same job again.</p>
@@ -76,7 +81,7 @@
     <div class="card form">
       <h2>On-page button</h2>
       <label class="sw"><input type="checkbox" id="showPill"> Show the Fill form button on job forms</label>
-      <label class="sw"><input type="checkbox" id="pillEverywhere"> Also on company career sites</label>
+      <label class="sw"><input type="checkbox" id="pillEverywhere"> <span>Also on company career sites<span class="hint">Chrome asks for access to all sites. The button stays idle until you click it.</span></span></label>
       <label class="sw"><input type="checkbox" id="autoSteps"> <span>Fill each new step of multi-step forms automatically<span class="hint">Workday, iCIMS, Taleo</span></span></label>
     </div>
 
@@ -94,8 +99,8 @@
 
     <div class="card form">
       <h2>Data</h2>
-      <p class="hint">Everything (your profile, applications, saved answers and settings) is stored in this browser's extension storage on this computer. Export your applications before uninstalling.</p>
-      <div class="row"><button class="btn" id="rerunSetup">Show setup again</button><button class="btn danger" id="wipe">Delete applications and saved answers</button></div>
+      <p class="hint">Everything (your profile, resumes, applications, saved answers and settings) is stored in this browser's extension storage on this computer. Uninstalling the extension deletes it, so back it up first. A backup also moves Formerly to another computer or browser.</p>
+      <div class="row"><button class="btn" id="backup">Back up everything</button><label class="btn" tabindex="0">Restore a backup<input id="restoreFile" type="file" accept=".json,application/json" hidden></label><span class="sp"></span><button class="btn" id="rerunSetup">Show setup again</button><button class="btn danger" id="wipe">Delete applications and saved answers</button></div>
     </div>
     <p class="hint" id="saved" aria-live="polite"></p>
   </section>
@@ -106,7 +111,7 @@
 <aside class="drawer card" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" hidden>
   <div class="dh"><div><h2 id="dTitle"></h2><p class="hint" id="dMeta"></p></div><button class="ib" id="dClose" aria-label="Close">×</button></div>
   <div id="dBody"></div>
-  <div class="row"><a class="btn" id="dOpen" target="_blank" rel="noopener">Open posting</a><select id="dStatus" aria-label="Status"><option value="started">Started</option><option value="attempted">Submit clicked</option><option value="submitted">Submitted</option></select><span class="sp"></span><button class="btn danger" id="dDelete">Delete</button></div>
+  <div class="row"><a class="btn" id="dOpen" target="_blank" rel="noopener">Open posting</a><select id="dStatus" aria-label="Status"></select><span class="sp"></span><button class="btn danger" id="dDelete">Delete</button></div>
 </aside>
 
 <!-- First-run setup -->
@@ -124,6 +129,7 @@
         <li><b>Check fields</b> re-reads every answer before you submit.</li>
       </ul>
       <p class="hint">Setup takes about three minutes. You can reopen it any time from <b>Setup guide</b> at the top of this page or from the toolbar button.</p>
+      <p class="hint">Used Formerly before? <label class="lnk" tabindex="0">Restore a backup<input id="sRestoreFile" type="file" accept=".json,application/json" hidden></label> instead.</p>
     </div>
     <div class="step" data-s="1" hidden>
       <p class="eyebrow">Step 1 of 3</p>
@@ -147,7 +153,7 @@
         <li>Your profile, applications, saved answers and settings live in this browser on this computer.</li>
         <li>When you submit a form, the extension keeps the answers and resume you sent, and warns you before you apply to the same job twice.</li>
         <li>Answers you type for new questions can be saved and reused. Uncheck “Remember this answer” to skip one.</li>
-        <li>Export everything as CSV or JSON from Applications.</li>
+        <li>Back up everything to one file from Settings, and restore it on another computer. Export the applications log as CSV or JSON from Applications.</li>
       </ul>
     </div>
     </div>
