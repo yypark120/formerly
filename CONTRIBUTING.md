@@ -133,14 +133,20 @@ Before committing, search the diff for your own name, email, phone number and sc
 ## Running the checks
 
 ```
-node test/validate_roles.mjs
-node test/rules_test.mjs
+npm install
+npx playwright install chromium   # once, for the browser tests
+npm test                          # question rules, routing and roles.json
+npm run test:browser              # loads the extension in headless Chromium and fills a mock application
 ```
 
-To try changes, open `chrome://extensions`, turn on Developer mode, choose Load unpacked, and select the
+The browser test copies `extension/` without git-ignored files, so a local `profile.json` is never loaded, and uses the made-up profile from `profile.example.json`. It checks that setup opens on install, that nothing fills before setup, that one click fills the mock form and attaches a resume, that the panel lists the unanswered question, that submitting logs the application, that a second visit warns about it, and that the extension pages load without errors. GitHub runs all of these on every push and pull request.
+
+If you change how the panel or the extension pages look, run `npm run screenshots` to regenerate the README and store images.
+
+To try changes by hand, open `chrome://extensions`, turn on Developer mode, choose Load unpacked, and select the
 `extension` folder. After editing, press the reload button on the extension's card and reload any open job
 pages.
 
 ## Releasing
 
-Bump `version` in `extension/manifest.json` and push to main. A GitHub Action (`.github/workflows/release.yml`) runs the tests, zips the committed `extension/` folder as `Formerly/`, and publishes `Formerly.zip` as a release tagged with the version. The README's download link always points to the latest release, so it needs no edit. Only committed files go in the zip, so git-ignored personal files are never included. To rerun a release by hand, open the Actions tab, choose **Release**, and click **Run workflow**. It skips versions that already have a release.
+Bump `version` in `extension/manifest.json` and push to main. The release workflow (`.github/workflows/release.yml`) runs every test, then publishes a GitHub release tagged with the version, with two zips of the committed `extension/` folder: `Formerly.zip` (a `Formerly/` folder, for installing by hand) and `Formerly-chrome-web-store.zip` (for the store). The README's download link always points to the latest release, so it needs no edit. Only committed files go in the zips, so git-ignored personal files are never included. If the Chrome Web Store secrets are set, the workflow also uploads the version to the store; see [store/README.md](store/README.md). To rerun a release by hand, open the Actions tab, choose **Release**, and click **Run workflow**. It skips versions that already have a release.

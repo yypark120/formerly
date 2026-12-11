@@ -12,3 +12,7 @@ test/harness.js
 # Backups and OS files
 *.bak*
 .DS_Store
+
+# Dev tooling
+node_modules/
+test/out/

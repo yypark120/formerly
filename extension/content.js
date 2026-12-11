@@ -1076,6 +1076,7 @@
       .dup{margin:8px 12px 0;padding:8px 10px;border-radius:7px;background:rgba(180,83,42,.1);box-shadow:0 0 0 1px rgba(180,83,42,.35) inset;color:var(--ink);font-size:12px;line-height:1.4}.dup b{font-weight:600;color:var(--bad)}
       .rem{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11.5px;color:var(--ink2);cursor:pointer}.rem input{margin:0;accent-color:var(--ink)}.need li:not(.done) .rem{display:none}
       .lnk{font:inherit;font-weight:500;color:var(--ink2);background:none;border:0;border-radius:5px;padding:2px 4px;margin:-2px -4px;text-decoration:none;cursor:pointer;transition:color .15s var(--ease),background .15s var(--ease)}
+      .ft .lnk{margin:-2px 0}
       .lnk:hover{color:var(--ink);background:var(--glass2)}
       .msg button.cn{font:inherit;font-weight:500;color:var(--ink);background:none;border:0;padding:0 0 0 6px;text-decoration:none;cursor:pointer}
       .body{overflow:auto;padding:2px 0 6px}

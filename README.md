@@ -6,9 +6,18 @@ A Chrome extension that fills job and internship applications from a profile sto
 
 It works on Greenhouse, Lever, Ashby, Workday, iCIMS, SuccessFactors, Taleo, Oracle, SmartRecruiters, Workable, Jobvite, BambooHR, Breezy, JazzHR, Eightfold, Paylocity, Dayforce, Rippling and Handshake, and on most plain HTML application forms on company career sites.
 
+<img src="docs/screenshots/fill.png" alt="Formerly's panel on an application form after one click: nine of eleven fields filled, a warning that this job was applied to before, and the two questions that still need an answer">
+
+<table><tr>
+<td><img src="docs/screenshots/applications.png" alt="The applications log, listing each job with its company, the resume attached and whether it was submitted"></td>
+<td><img src="docs/screenshots/setup.png" alt="The welcome screen of the three-minute setup"></td>
+</tr></table>
+
+All screenshots use a made-up profile.
+
 ## Install
 
-Formerly isn't in the Chrome Web Store, so you add it to Chrome yourself. It takes about two minutes. These steps are for Chrome; Edge, Brave and other Chromium browsers have the same options.
+Formerly isn't in the Chrome Web Store yet, so for now you add it to Chrome yourself. It takes about two minutes. These steps are for Chrome; Edge, Brave and other Chromium browsers have the same options.
 
 **[Download Formerly.zip](https://github.com/yypark120/formerly/releases/latest/download/Formerly.zip)**
 
@@ -51,6 +60,8 @@ If you know Git, you can clone the repository instead and load its `extension/` 
 - Chrome lists the extension as able to read and change data on all HTTPS sites. That access lets the button appear on company career pages. Turn off **Also on company career sites** in Settings to limit it to the job sites listed above.
 - Export your applications before uninstalling: removing the extension deletes its storage.
 
+The full policy is in [PRIVACY.md](PRIVACY.md).
+
 ## Advanced: profile file and folder resumes
 
 The Profile tab saves a JSON profile in the browser. **Export JSON** shows the full format, including settings the form doesn't cover: the exact wording accepted for each answer, and approved essay answers in `answer_bank` that fill matching prompts. Edit the file and load it back with **Load JSON**.
@@ -60,7 +71,7 @@ You can also keep the profile and resumes in the extension folder (the unzipped 
 ## Files
 
 ```
-.github/workflows/release.yml  publishes Formerly.zip as a GitHub Release when the version changes
+.github/workflows/      ci.yml runs every test on each push; release.yml publishes a release when the version changes
 extension/
   manifest.json         MV3 manifest
   stub.js               small script on job sites and job-like HTTPS pages: on-page button, loads the engine on demand
@@ -77,9 +88,14 @@ extension/
   theme.js, fonts/      theme bootstrap and the Geist variable font (OFL)
   vendor/pdfjs/         pdf.js 4.10.38 (Apache-2.0), used to read resume PDFs
 claude/                 snippets a browser-automation agent can run on a page to fill or verify (needs the automation setting)
+docs/screenshots/       README images
+store/                  Chrome Web Store listing text, images and publishing steps
+PRIVACY.md              privacy policy (also used by the store listing)
 test/
-  rules_test.mjs        offline checks for question rules and routing: node test/rules_test.mjs
-  validate_roles.mjs    checks roles.json: node test/validate_roles.mjs
+  rules_test.mjs        offline checks for question rules and routing
+  validate_roles.mjs    checks roles.json
+  browser_test.mjs      loads the extension in headless Chromium and fills a mock application
+  screenshots.mjs       regenerates docs/screenshots/ and store/ with a made-up profile
   build_harness.py      builds a stand-alone engine for testing on a page
 ```
 

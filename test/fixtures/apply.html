@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Data Analyst Intern at Northwind Analytics</title>
+<style>
+  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: #1f2328; background: #fff; }
+  header { border-bottom: 1px solid #e5e7eb; padding: 14px 32px; font-weight: 700; color: #0b5cad; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 32px 120px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .meta { color: #57606a; margin: 0 0 20px; }
+  label { display: block; font-weight: 600; font-size: 14px; margin: 16px 0 6px; }
+  input:not([type=file]), select, textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid #d0d7de; border-radius: 6px; }
+  textarea { min-height: 80px; }
+  .req::after { content: " *"; color: #cf222e; }
+  button { margin-top: 24px; font: inherit; font-weight: 600; padding: 10px 18px; border: 0; border-radius: 6px; background: #0b5cad; color: #fff; }
+</style>
+</head>
+<body>
+<header>Northwind Analytics · Careers</header>
+<main>
+  <h1>Data Analyst Intern</h1>
+  <p class="meta">Chicago, IL · Summer 2027 · Build dashboards with SQL and Python for our analytics team.</p>
+  <form id="f">
+    <label class="req" for="first_name">First name</label><input id="first_name" name="first_name" required>
+    <label class="req" for="last_name">Last name</label><input id="last_name" name="last_name" required>
+    <label class="req" for="email">Email</label><input id="email" type="email" name="email" required>
+    <label class="req" for="phone">Phone</label><input id="phone" name="phone" required>
+    <label for="linkedin">LinkedIn profile</label><input id="linkedin" name="linkedin">
+    <label class="req" for="resume">Resume/CV</label><input id="resume" type="file" name="resume" required>
+    <label class="req" for="school">School</label><input id="school" name="school" required>
+    <label class="req" for="auth">Are you legally authorized to work in the United States?</label>
+    <select id="auth" name="auth" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+    <label class="req" for="sponsor">Will you now or in the future require visa sponsorship?</label>
+    <select id="sponsor" name="sponsor" required><option value="">Select...</option><option>Yes</option><option>No</option></select>
+    <label class="req" for="q1">What is your favorite programming language?</label><input id="q1" name="q1" required>
+    <label for="office">Which office would you prefer?</label>
+    <select id="office" name="office"><option value="">Select...</option><option>Chicago</option><option>Detroit</option><option>Remote</option></select>
+    <button type="button" id="sub">Submit application</button>
+  </form>
+</main>
+<script>
+  document.getElementById("sub").onclick = () => setTimeout(() => {
+    document.title = "Application submitted";
+    document.querySelector("main").innerHTML = "<h1>Thank you for applying!</h1><p>Your application has been submitted.</p>";
+  }, 300);
+</script>
+</body>
+</html>

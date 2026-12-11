@@ -1,6 +1,8 @@
-# Publishes Formerly.zip as a GitHub Release whenever the version in
-# extension/manifest.json changes on main. Bump the version, push, done.
-# The zip is built with git archive, so only committed files are included.
+# Publishes a release whenever the version in extension/manifest.json changes on main:
+# runs every test, then attaches two zips built with git archive (committed files only):
+#   Formerly.zip                      a Formerly/ folder, for people installing by hand
+#   Formerly-chrome-web-store.zip     manifest at the top level, for the Chrome Web Store
+# If the CWS_* secrets are set, it also uploads the new version to the Chrome Web Store.
 name: Release
 
 on:
@@ -15,6 +17,13 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+      CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+      PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -24,8 +33,6 @@ jobs:
 
       - name: Check for an existing release
         id: exists
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "${{ steps.v.outputs.tag }}" >/dev/null 2>&1; then
             echo "found=true" >> "$GITHUB_OUTPUT"
@@ -34,22 +41,35 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - uses: actions/setup-node@v4
+        if: steps.exists.outputs.found == 'false'
+        with:
+          node-version: 22
+          cache: npm
+
       - name: Run tests
         if: steps.exists.outputs.found == 'false'
         run: |
-          node test/validate_roles.mjs
-          node test/rules_test.mjs
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+          npm run test:browser
 
-      - name: Build Formerly.zip
+      - name: Build zips
         if: steps.exists.outputs.found == 'false'
-        run: git archive --format=zip --prefix=Formerly/ -o Formerly.zip HEAD:extension
-
-      - name: Publish release
-        if: steps.exists.outputs.found == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.v.outputs.tag }}" Formerly.zip \
+          git archive --format=zip --prefix=Formerly/ -o Formerly.zip HEAD:extension
+          git archive --format=zip -o Formerly-chrome-web-store.zip HEAD:extension
+
+      - name: Publish GitHub release
+        if: steps.exists.outputs.found == 'false'
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" Formerly.zip Formerly-chrome-web-store.zip \
             --target "$GITHUB_SHA" \
             --title "Formerly ${{ steps.v.outputs.tag }}" \
             --generate-notes
+
+      - name: Upload to the Chrome Web Store
+        if: steps.exists.outputs.found == 'false' && env.EXTENSION_ID != ''
+        # No command means upload, then submit for review.
+        run: npx --yes chrome-webstore-upload-cli@4 --source Formerly-chrome-web-store.zip

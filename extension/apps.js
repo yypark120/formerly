@@ -25,13 +25,16 @@ $$("[role=tab]").forEach((b) => (b.onclick = () => { history.replaceState(null, 
 
 // ---------- applications ----------
 let APPS = [];
+// Resumes uploaded in the Profile tab are logged by id; show their label instead.
+let VARNAMES = {};
+const varName = (v) => VARNAMES[v] || v;
 function renderApps() {
   const q = $("#q").value.trim().toLowerCase(), st = $("#status").value;
   const rows = APPS.filter((a) => (!st || a.status === st) && (!q || `${a.company} ${a.title}`.toLowerCase().includes(q)));
   $("#appsEmpty").hidden = APPS.length > 0; $("#appList").hidden = !rows.length;
   const sub = APPS.filter((a) => a.status === "submitted").length;
   $("#count").textContent = APPS.length ? `${APPS.length} application${APPS.length > 1 ? "s" : ""} · ${sub} submitted` : "";
-  $("#appList").innerHTML = rows.map((a) => `<button class="item" data-id="${h(a.id)}"><span class="t">${h(a.title || "Untitled role")}</span><span class="r"><span class="st ${h(a.status)}">${h(STATUS[a.status] || a.status)}</span><br>${h(fmtDate(a.submitted || a.started))}</span><span class="m">${h(a.company || "")}${a.variant ? " · " + h(a.variant) : ""}${a.ats && a.ats !== "generic" ? " · " + h(a.ats) : ""}${a.imported ? " · imported" : ""}</span></button>`).join("");
+  $("#appList").innerHTML = rows.map((a) => `<button class="item" data-id="${h(a.id)}"><span class="t">${h(a.title || "Untitled role")}</span><span class="r"><span class="st ${h(a.status)}">${h(STATUS[a.status] || a.status)}</span><br>${h(fmtDate(a.submitted || a.started))}</span><span class="m">${h(a.company || "")}${a.variant ? " · " + h(varName(a.variant)) : ""}${a.ats && a.ats !== "generic" ? " · " + h(a.ats) : ""}${a.imported ? " · imported" : ""}</span></button>`).join("");
 }
 $("#q").oninput = renderApps; $("#status").onchange = renderApps;
 $("#appList").onclick = (e) => { const b = e.target.closest(".item"); if (b) openApp(b.dataset.id); };
@@ -39,7 +42,7 @@ let current = null;
 function openApp(id) {
   const a = APPS.find((x) => x.id === id); if (!a) return; current = a;
   $("#dTitle").textContent = a.title || "Untitled role";
-  $("#dMeta").textContent = [a.company, STATUS[a.status], a.submitted ? "submitted " + fmtDate(a.submitted) : "started " + fmtDate(a.started), a.variant && "resume: " + a.variant].filter(Boolean).join(" · ");
+  $("#dMeta").textContent = [a.company, STATUS[a.status], a.submitted ? "submitted " + fmtDate(a.submitted) : "started " + fmtDate(a.started), a.variant && "resume: " + varName(a.variant)].filter(Boolean).join(" · ");
   const qa = (a.answers || []).map((x) => `<div class="qa"><div class="q">${h(x.q)}</div><div class="a">${h(x.a)}</div></div>`).join("");
   $("#dBody").innerHTML = (a.cover_letter ? `<h2 style="margin-top:14px">Cover letter</h2><div class="qa"><div class="a">${h(a.cover_letter)}</div></div>` : "") +
     (qa ? `<h2 style="margin-top:14px">Answers sent</h2>${qa}` : `<p class="hint">No answers recorded. They're saved when you click the form's submit button.</p>`);
@@ -315,14 +318,16 @@ $("#setup").addEventListener("keydown", (e) => { if (e.key === "Escape") closeSe
 
 // ---------- boot ----------
 (async () => {
-  const s = await store.get({ theme: "auto", apps: [], learned: [], setupDone: false });
+  const s = await store.get({ theme: "auto", apps: [], learned: [], setupDone: false, resumeLib: [] });
   applyTheme(s.theme); APPS = s.apps; LEARNED = s.learned;
+  VARNAMES = Object.fromEntries(s.resumeLib.map((e) => [e.id, e.label || e.name]));
   renderApps(); renderAnswers(); loadSettings(); loadBase();
   const tab = location.hash.slice(1);
   showTab(["apps", "profile", "answers", "settings"].includes(tab) ? tab : "apps");
   if (tab === "setup" || !s.setupDone) openSetup();
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== "local") return;
+    if (c.resumeLib) { VARNAMES = Object.fromEntries((c.resumeLib.newValue || []).map((e) => [e.id, e.label || e.name])); renderApps(); }
     if (c.apps) { APPS = c.apps.newValue || []; renderApps(); }
     if (c.learned && document.activeElement.tagName !== "TEXTAREA") { LEARNED = c.learned.newValue || []; renderAnswers(); }
     if (c.theme) applyTheme(c.theme.newValue);
