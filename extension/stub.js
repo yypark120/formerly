@@ -81,7 +81,7 @@
   // On-page button: one click fills the form. Hidden on login pages, tiny iframes, and once the panel is up.
   let pill = null, shown = false, dismissed = false, ON = false;
   // The panel hides this button while it is open and shows it again when closed.
-  window.__jobAutofillPill = { show: () => { if (ON) showPill(); }, hide: () => { if (pill) { const p = pill; pill = null; p.remove(); } } };
+  window.__jobAutofillPill = { show: () => { if (ON) showPill(); }, hide: (animate) => { if (!pill) return; const p = pill; pill = null; const b = p.shadowRoot.querySelector(".b"); if (animate && b && !matchMedia("(prefers-reduced-motion: reduce)").matches) { b.classList.add("out"); setTimeout(() => p.remove(), 180); } else p.remove(); } };
   function showPill() {
     if (pill || dismissed || document.getElementById("job-autofill-panel") || innerWidth < 360 || innerHeight < 300 || isLogin() || !hasForm()) return;
     shown = true;
@@ -94,6 +94,7 @@
         font:620 13.5px/1 "Autofill Sans","Allo",-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow:hidden;animation:in .4s cubic-bezier(.22,1,.36,1)}
       .b.dark{--glass:rgba(22,20,18,.82);--edge:rgba(255,255,255,.16);--sheen:rgba(255,255,255,.09);--ink:#f4f0e8;--rule:rgba(255,255,255,.12);--sh:0 0 0 1px rgba(0,0,0,.35),0 1px 0 0 rgba(255,255,255,.1) inset,0 14px 36px -6px rgba(0,0,0,.55)}
       @keyframes in{from{opacity:0;transform:translateY(8px) scale(.98)}}
+      .b.out{opacity:0;transform:translateY(8px) scale(.96);transition:opacity .18s,transform .18s cubic-bezier(.22,1,.36,1)}
       button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background .2s}
       button:hover{background:rgba(127,127,127,.1)}
       .go{padding:11px 14px}.go svg{width:15px;height:15px}

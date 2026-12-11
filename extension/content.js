@@ -1001,13 +1001,16 @@
 
   // ---------- launcher (toolbar icon): a glass card on the page itself ----------
   let LAUNCHER = null;
+  let LAUNCHER_HID_PILL = false; // the launcher tucks the on-page button away while it is open
   function closeLauncher() {
     if (!LAUNCHER) return;
     document.removeEventListener("mousedown", LAUNCHER.out, true); document.removeEventListener("keydown", LAUNCHER.esc, true);
     LAUNCHER.host.remove(); LAUNCHER = null;
+    if (LAUNCHER_HID_PILL) { LAUNCHER_HID_PILL = false; if (window.__jobAutofillPill) window.__jobAutofillPill.show(); }
   }
   async function toggleLauncher() {
     if (LAUNCHER) return closeLauncher();
+    if (window.__jobAutofillPill && document.getElementById("job-autofill-pill")) { LAUNCHER_HID_PILL = true; window.__jobAutofillPill.hide(true); }
     loadFont();
     const { profile, fieldmap: fm, routing } = await config();
     const variants = profile.resume.variants, vLabel = (v) => (variants[v] && variants[v].label) || v;
