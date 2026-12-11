@@ -109,7 +109,10 @@
       const go = sh.querySelector(".go");
       if (!extAlive()) { go.querySelector(".t").textContent = "Extension updated. Reload the page."; return; }
       go.querySelector(".t").textContent = "Filling…"; go.disabled = true;
-      try { await (await engine()).run({ variant: "auto" }); } catch (err) { go.querySelector(".t").textContent = "Fill failed. Click the toolbar icon."; console.warn("[job-autofill]", err); return; }
+      try { await (await engine()).run({ variant: "auto" }); } catch (err) {
+        if (!extAlive() || /context invalidated/i.test(String(err))) { go.querySelector(".t").textContent = "Extension updated. Reload the page."; return; }
+        go.querySelector(".t").textContent = "Fill failed. Click the toolbar icon."; console.warn("[job-autofill]", err); return;
+      }
       if (pill) { pill.remove(); pill = null; }
     };
     pill.style.setProperty("--ja-bottom", bottomOffset() + "px");

@@ -12,6 +12,8 @@
   let running = null;
   const UNDO = new Map(); // el -> previous value of fields the last fill changed
   let FILE_EL = null; // the resume input the last fill attached to
+  let ATTACHED = null; // resume variant this extension last attached on this page
+  let PENDING = null; // { variant, mo } while a switch waits for the user to remove the current file
   let handled = new WeakSet(); // fields this run has dealt with; reset every run so emptied fields get refilled
 
   // ---------- small utils ----------
@@ -504,7 +506,7 @@
       if (which === "resume" && rx(esc(profile.resume.attach_as)).test(textOf(container([f.el])))) { done(f, "resume", "already attached"); continue; }
       const file = await chrome.runtime.sendMessage({ type: "file", which, variant: routed.variant });
       if (!file || file.error) { miss(f, (fieldQuestion(f.el) || which).slice(0, 100), (file ? file.error : "file missing") + (which === "transcript" ? " (transcript: attach by hand)" : ""), f.el); continue; }
-      if (await attachFile(f.el, file)) { if (which === "resume") FILE_EL = f.el; LAST.push({ kind: "file", els: [f.el], expect: file.name, q: which }); done(f, which, file.name + (which === "resume" ? ` (${routed.variant})` : "")); waitAfterFiles = Math.max(waitAfterFiles, atsCfg.resume_wait_ms || 0); }
+      if (await attachFile(f.el, file)) { if (which === "resume") { FILE_EL = f.el; ATTACHED = routed.variant; } LAST.push({ kind: "file", els: [f.el], expect: file.name, q: which }); done(f, which, file.name + (which === "resume" ? ` (${routed.variant})` : "")); waitAfterFiles = Math.max(waitAfterFiles, atsCfg.resume_wait_ms || 0); }
       else miss(f, which, "attach failed", f.el);
     }
     if (waitAfterFiles) await waitQuiet(waitAfterFiles, 400, true);
@@ -608,18 +610,64 @@
     UNDO.clear(); LAST = LAST.filter((r) => r.kind === "file");
     return n;
   }
-  async function reattach(variant) {
-    if (!FILE_EL || !FILE_EL.isConnected) {
-      // Sites like Greenhouse swap the upload field for a file chip. If an empty upload field is back, a full fill attaches the new variant.
-      if (![...document.querySelectorAll("input[type=file]")].some((i) => !(i.files && i.files.length))) return { error: "Remove the current resume on the page, then pick again." };
-      await guarded({ variant }); return { ok: true, rerun: true };
+  // ---------- resume switching ----------
+  // An empty upload field for the resume (not a cover letter or transcript), if the page shows one.
+  function resumeInput() {
+    return [...document.querySelectorAll("input[type=file]")].find((i) => {
+      if (i.files && i.files.length) return false;
+      const t = norm((i.id || "") + " " + (i.name || "") + " " + (i.getAttribute("aria-label") || "") + " " + textOf(container([i])).slice(0, 200));
+      return /resume|\bcv\b/.test(t) && !/cover\s*letter|transcript/.test(t);
+    }) || null;
+  }
+  // The site's own "remove file" control next to an attached resume (Greenhouse, Ashby, Workday and similar chips).
+  function resumeRemoveButton() {
+    const name = rx(esc((CFG && CFG.profile.resume.attach_as) || "resume"));
+    for (const b of document.querySelectorAll("button, [role=button]")) {
+      if (b.closest("#job-autofill-panel, #job-autofill-pill, #job-autofill-launcher")) continue;
+      const lab = norm((b.getAttribute("aria-label") || "") + " " + (b.title || "") + " " + (b.textContent || "").trim().slice(0, 20));
+      if (!/remove|delete|clear|^\W*[×✕x]\W*$/.test(lab) || /cover|transcript/.test(lab)) continue;
+      let c = b.parentElement;
+      for (let i = 0; i < 5 && c; i++, c = c.parentElement) {
+        const t = c.textContent || "";
+        if (t.length > 600) break;
+        if (/cover letter|transcript/i.test(t)) break;
+        if (name.test(t) || /resume|\bcv\b/i.test(t) && /\.(pdf|docx?)\b/i.test(t)) return b;
+      }
     }
+    return null;
+  }
+  const waitFor = (fn, ms) => new Promise((res) => { const t0 = Date.now(); const tick = () => { const v = fn(); if (v || Date.now() - t0 > ms) return res(v || null); setTimeout(tick, 100); }; tick(); });
+  async function attachVariant(input, variant) {
     const file = await chrome.runtime.sendMessage({ type: "file", which: "resume", variant });
     if (!file || file.error) return { error: file ? file.error : "file missing" };
-    if (!(await attachFile(FILE_EL, file))) return { error: "attach failed" };
+    if (!(await attachFile(input, file))) return { error: "attach failed" };
+    FILE_EL = input; ATTACHED = variant;
     const r = LAST.find((x) => x.kind === "file" && x.q === "resume"); if (r) r.expect = file.name;
     return { ok: true, name: file.name };
   }
+  function cancelPending() { if (PENDING) { PENDING.mo.disconnect(); clearTimeout(PENDING.timer); PENDING = null; } }
+  // Swap the attached resume for another variant. Only ever runs because the user picked one.
+  async function switchResume(variant, onPendingDone) {
+    cancelPending();
+    // 1) The upload field is still there (Lever, plain forms): replace its file.
+    if (FILE_EL && FILE_EL.isConnected && FILE_EL.type === "file") return attachVariant(FILE_EL, variant);
+    // 2) An empty upload field is showing: attach to it.
+    let input = resumeInput();
+    if (input) return attachVariant(input, variant);
+    // 3) The site shows a file chip: use its remove control, wait for the upload field, attach.
+    const rm = resumeRemoveButton();
+    if (rm) {
+      rm.click();
+      input = await waitFor(resumeInput, 3000);
+      if (input) return attachVariant(input, variant);
+    }
+    // 4) No remove control found: wait (up to 2 min) for the user to remove the file, then attach the variant they picked.
+    const mo = new MutationObserver(() => { const i = resumeInput(); if (!i || !PENDING) return; cancelPending(); attachVariant(i, variant).then(onPendingDone); });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+    PENDING = { variant, mo, timer: setTimeout(() => { cancelPending(); onPendingDone && onPendingDone({ error: "timed out" }); }, 120000) };
+    return { pending: true };
+  }
+  const reattach = (variant) => switchResume(variant);
   function requiredEmpty() {
     const out = [];
     for (const el of document.querySelectorAll("input:not([type=hidden]):not([type=file]):not([type=radio]):not([type=checkbox]), select, textarea")) {
@@ -701,6 +749,7 @@
   const outlineTarget = (el) => (el.type === "radio" || el.type === "checkbox" || el.type === "file" ? container([el]) : el.closest("[class*=control]") || el);
   function closePanel(restorePill) {
     if (!PANEL) return;
+    cancelPending();
     document.removeEventListener("input", PANEL.onEdit, true); document.removeEventListener("change", PANEL.onEdit, true); document.removeEventListener("click", PANEL.onEdit, true);
     document.querySelectorAll("[data-job-autofill=unfilled]").forEach((e) => { e.style.outline = ""; e.removeAttribute("data-job-autofill"); });
     if (PANEL.keep) PANEL.keep.disconnect();
@@ -729,6 +778,8 @@
       .res select{flex:1;min-width:0;font:600 13px var(--sans);letter-spacing:-.01em;color:var(--ink);background:var(--glass2);border:0;box-shadow:0 0 0 1px var(--rule);border-radius:10px;padding:7px 8px;cursor:pointer}
       .res select option{color:#16130f;background:#fff}
       .msg{padding:8px 16px 0;color:var(--ink3);font-size:12px}.msg:empty{display:none}.msg.bad{color:var(--bad)}
+      .att{padding:6px 16px 0;color:var(--ink2);font-size:12px}.att:empty{display:none}.att b{color:var(--ink);font-weight:650}
+      .msg button.cn{font:inherit;color:var(--ink);background:none;border:0;padding:0 0 0 6px;text-decoration:underline;cursor:pointer}
       .body{overflow:auto;padding:2px 0 6px}
       .st,details summary{display:flex;align-items:center;gap:8px;padding:13px 16px 5px;font:600 11px/1 var(--sans);letter-spacing:.09em;text-transform:uppercase;color:var(--ink2)}
       details summary{cursor:pointer;list-style:none}details summary::-webkit-details-marker{display:none}details summary::before{content:"▸";font-size:10px;transition:transform .2s var(--ease)}details[open] summary::before{transform:rotate(90deg)}
@@ -791,7 +842,8 @@
         <div class="hd"><b>Autofill.</b><span class="tag">${h(report.ats)}</span><button class="ib th" title="Theme: auto" aria-label="Switch theme">◐</button><button class="ib mn" title="Minimize" aria-label="Minimize">–</button><button class="ib x" title="Close" aria-label="Close">×</button></div>
         <div class="bar"><i style="width:0"></i></div>
         <div class="cnt" aria-live="polite"></div>
-        <div class="res"><span>Resume</span><select aria-label="Resume variant">${Object.keys(variants).map((v) => `<option value="${h(v)}"${v === report.variant ? " selected" : ""}>${h(vLabel(v))}</option>`).join("")}</select></div>
+        <div class="res"><span>Resume</span><select aria-label="Resume variant">${Object.keys(variants).map((v) => `<option value="${h(v)}"${v === (ATTACHED || report.variant) ? " selected" : ""}>${h(vLabel(v))}</option>`).join("")}</select></div>
+        <div class="att"></div>
         <div class="msg" aria-live="polite">${h("Picked by " + (/manual/.test(report.reason) ? "you" : /posting/.test(report.reason) ? "the posting's wording" : /title/.test(report.reason) ? "the job title" : "default") + ". Change it above if it's wrong.")}</div>
         <div class="body">
           ${report.unfilled.length ? `<div class="st">Needs you<span class="sp"></span>${report.unfilled.some(draftable) ? `<button class="dall" title="Ask Claude to draft every open text answer">Draft all</button>` : ""}</div><ul class="need">${order.map((i) => `<li tabindex="0" data-i="${i}"><span class="d">${report.unfilled[i].required ? "*" : "•"}</span><span class="q">${h(report.unfilled[i].q.replace(/\s*\*\s*$/, "").slice(0, 90))}<span class="w">${h(report.unfilled[i].why)}</span>${draftable(report.unfilled[i]) ? `<span class="dslot" data-k="${i}"><span class="dr"><button class="dq" data-k="${i}">Draft with Claude</button></span></span>` : ""}</span></li>`).join("")}</ul>` : ""}
@@ -808,6 +860,7 @@
     const wrap = $(".wrap"), msg = $(".msg");
     const say = (t, bad) => { msg.textContent = t; msg.classList.toggle("bad", !!bad); };
     const refresh = () => {
+      if (PANEL && PANEL.showAtt) PANEL.showAtt();
       let doneN = 0, reqLeft = 0;
       report.unfilled.forEach((u, i) => {
         const ok = isFilled(u); if (ok) doneN++; else if (u.required) reqLeft++;
@@ -873,11 +926,31 @@
       else box.innerHTML = `<span class="bad">Fix these first.</span><ul>${v.mismatches.map((m) => `<li><span class="d">!</span><span class="q">${h(m.q)}<span class="w">${h(m.why || `expected “${m.expected}”, now “${m.now}”`)}</span></span></li>`).join("")}${empties.map((x, i) => `<li tabindex="0" data-e="${i}"><span class="d">*</span><span class="q">${h(x.q)}<span class="w">required, empty</span></span></li>`).join("")}${v.page_errors.map((t) => `<li><span class="d">!</span><span class="q">${h(t)}<span class="w">page error</span></span></li>`).join("")}</ul>`;
       box.scrollIntoView({ block: "nearest" });
     };
-    $(".res select").onchange = async (e) => {
-      const v = e.target.value; say("Attaching " + vLabel(v) + "…");
-      const r = await reattach(v);
-      if (r.error) { say(r.error, true); e.target.value = report.variant; return; }
-      report.variant = v; say(`Attached ${vLabel(v)}. ${report.ats === "lever" ? "Lever may re-parse it; " : ""}Run “Check fields” before you submit.`);
+    // The user may remove the file on the page: then nothing is attached any more.
+    const showAtt = () => {
+      if (ATTACHED && !(FILE_EL && FILE_EL.isConnected && FILE_EL.files && FILE_EL.files.length) && resumeInput()) ATTACHED = null;
+      $(".att").innerHTML = ATTACHED ? `Attached: <b>${h(vLabel(ATTACHED))}</b>` : FILE_EL ? "No resume attached." : "";
+    };
+    PANEL.showAtt = showAtt; showAtt();
+    const sel = $(".res select");
+    const finish = (v, r) => {
+      if (!PANEL || PANEL.host !== host) return;
+      if (!r || r.error) { say("Couldn't attach " + vLabel(v) + ": " + ((r && r.error) || "unknown error") + ".", true); sel.value = ATTACHED || report.variant; sel.disabled = false; return; }
+      report.variant = v; sel.disabled = false; showAtt();
+      say(`Switched to ${vLabel(v)}. ${report.ats === "lever" ? "Lever may re-parse it and change other fields, so run" : "Run"} “Check fields” before you submit.`);
+    };
+    sel.onchange = async () => {
+      const v = sel.value;
+      if (v === ATTACHED) { cancelPending(); say(""); return; }
+      say("Switching to " + vLabel(v) + "…"); sel.disabled = true;
+      const r = await switchResume(v, (res) => finish(v, res));
+      if (r.pending) {
+        sel.disabled = false;
+        msg.innerHTML = `Remove the current resume on the page to switch to <b>${h(vLabel(v))}</b>.<button class="cn">Cancel</button>`; msg.classList.remove("bad");
+        $(".cn").onclick = () => { cancelPending(); sel.value = ATTACHED || report.variant; say(""); };
+        return;
+      }
+      finish(v, r);
     };
     host.style.setProperty("--ja-bottom", bottomOffset() + "px");
     document.documentElement.appendChild(host);
